@@ -12,7 +12,10 @@ import Header from '../components/Header';
 import { useApp } from '../context/AppContext';
 
 export default function HomeScreen({ navigation }) {
-  const { empresaSeleccionada, metricas, usuarioActual } = useApp();
+  const { empresaSeleccionada, metricas, pedidos, usuarioActual } = useApp();
+
+  const irAInventario = () => navigation?.navigate('Inventario');
+  const irAPedidos = () => navigation?.navigate('Pedidos');
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
@@ -60,25 +63,40 @@ export default function HomeScreen({ navigation }) {
           <Text style={styles.sectionTitle}>RESUMEN DE OPERACIÓN Y MERMA</Text>
 
           <View style={styles.summaryBox}>
-            <View style={styles.summaryColumn}>
-              <Text style={styles.summaryBoxLabel}>SEMANAL</Text>
-              <Text style={styles.summaryBoxValue}>42</Text>
-              <Text style={styles.summaryBoxSub}>Órdenes procesadas</Text>
-            </View>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Ver pedidos en proceso"
+              onPress={irAPedidos}
+              style={styles.summaryColumn}
+            >
+              <Text style={styles.summaryBoxLabel}>EN PROCESO</Text>
+              <Text style={styles.summaryBoxValue}>{metricas.ordenesEnTransito}</Text>
+              <Text style={styles.summaryBoxSub}>Pedidos activos</Text>
+            </TouchableOpacity>
             <View style={styles.summaryDivider} />
-            <View style={styles.summaryColumn}>
-              <Text style={styles.summaryBoxLabel}>MERMA SEMANAL</Text>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Ver registros de merma en inventario"
+              onPress={irAInventario}
+              style={styles.summaryColumn}
+            >
+              <Text style={styles.summaryBoxLabel}>MERMA TOTAL</Text>
               <Text style={[styles.summaryBoxValue, { color: COLORS.danger }]}>
-                {metricas.totalMermaSemanal}
+                {metricas.totalMermaRegistrada}
               </Text>
-              <Text style={styles.summaryBoxSub}>Piezas dadas de baja</Text>
-            </View>
+              <Text style={styles.summaryBoxSub}>Piezas registradas</Text>
+            </TouchableOpacity>
             <View style={styles.summaryDivider} />
-            <View style={styles.summaryColumn}>
-              <Text style={styles.summaryBoxLabel}>MENSUAL</Text>
-              <Text style={styles.summaryBoxValue}>186</Text>
-              <Text style={styles.summaryBoxSub}>Órdenes totales</Text>
-            </View>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Ver todos los pedidos"
+              onPress={irAPedidos}
+              style={styles.summaryColumn}
+            >
+              <Text style={styles.summaryBoxLabel}>PEDIDOS</Text>
+              <Text style={styles.summaryBoxValue}>{pedidos.length}</Text>
+              <Text style={styles.summaryBoxSub}>Total registrados</Text>
+            </TouchableOpacity>
           </View>
         </View>
 
@@ -89,18 +107,30 @@ export default function HomeScreen({ navigation }) {
         </View>
 
         <View style={styles.row}>
-          <View style={[styles.metricCard, { borderLeftColor: COLORS.danger, borderLeftWidth: 4 }]}>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Ver inventario y piezas críticas"
+            activeOpacity={0.8}
+            onPress={irAInventario}
+            style={[styles.metricCard, { borderLeftColor: COLORS.danger, borderLeftWidth: 4 }]}
+          >
             <Text style={styles.metricLabel}>PIEZAS CRÍTICAS</Text>
             <Text style={styles.metricValue}>
               {metricas.piezasCriticasCount} <Text style={styles.metricSub}>BAJO STOCK</Text>
             </Text>
-          </View>
-          <View style={[styles.metricCard, { borderLeftColor: COLORS.warning, borderLeftWidth: 4 }]}>
+          </TouchableOpacity>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Ver máquinas con alertas en inventario"
+            activeOpacity={0.8}
+            onPress={irAInventario}
+            style={[styles.metricCard, { borderLeftColor: COLORS.warning, borderLeftWidth: 4 }]}
+          >
             <Text style={styles.metricLabel}>ALERTAS TALLER</Text>
             <Text style={styles.metricValue}>
-              03 <Text style={[styles.metricSub, { color: COLORS.warning }]}>ACTIVAS</Text>
+              {metricas.maquinasConAlertasCount} <Text style={[styles.metricSub, { color: COLORS.warning }]}>ACTIVAS</Text>
             </Text>
-          </View>
+          </TouchableOpacity>
         </View>
 
         {/* Botón Cambiar Empresa */}

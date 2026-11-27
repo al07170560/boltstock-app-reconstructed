@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   normalizarEstadoPedido,
+  CATEGORIAS_MERMA,
   puedeAdministrarEquipo,
   puedeCrearGerentes,
   puedeVerCostos,
@@ -11,6 +12,7 @@ const {
   crearCuentaEquipo,
   autenticarTrabajador,
   resumirMantenimientos,
+  crearRegistroMerma,
 } = require('./businessRules');
 
 test('limits financial views to supervisors and manager creation to the owner', () => {
@@ -137,4 +139,64 @@ test('calculates only costs with configured rates and flags missing rates', () =
     registrosSinCostoProduccion: 1,
     registrosSinCostoPieza: 1,
   });
+});
+
+test('adds merma records to one of the three selected categories without mutating existing data', () => {
+  const piezasPerdidas = {
+    rotas: { titulo: 'Piezas Rotas / Dañadas', detalle: [{ id: 'old', cantidad: 2 }] },
+    fueraDeMedida: { titulo: 'Fuera de Medida / Tolerancia', detalle: [] },
+    incompletas: { titulo: 'Llegaron Incompletas / Faltantes', detalle: [] },
+  };
+  const result = crearRegistroMerma({
+    piezasPerdidas,
+    categoria: 'fueraDeMedida',
+    maquina: { id: 'm1', nombre: 'Cortadora láser', tag: 'CNC-01' },
+    pieza: { id: 'p1', nombre: 'Lente', sku: 'SKU-801' },
+    cantidad: '3',
+    causa: 'No cumple tolerancia',
+    id: 'merma-1',
+    fecha: '2026-11-27T15:00:00.000Z',
+    registradoPor: 'Ana',
+  });
+
+  assert.equal(result.exito, true);
+  assert.deepEqual(CATEGORIAS_MERMA, ['rotas', 'fueraDeMedida', 'incompletas']);
+  assert.deepEqual(result.piezasPerdidasActualizadas.fueraDeMedida.detalle, [{
+    id: 'merma-1',
+    maquinaId: 'm1',
+    piezaId: 'p1',
+    sku: 'SKU-801',
+    nombre: 'Lente',
+    unidad: 'unid.',
+    cantidad: 3,
+    causa: 'No cumple tolerancia',
+    fecha: '2026-11-27T15:00:00.000Z',
+    maquina: 'Cortadora láser',
+    maquinaTag: 'CNC-01',
+    registradoPor: 'Ana',
+  }]);
+  assert.equal(result.piezasPerdidasActualizadas.rotas.detalle[0].id, 'old');
+  assert.deepEqual(piezasPerdidas.fueraDeMedida.detalle, []);
+});
+
+test('rejects invalid merma categories, quantities, and missing reasons', () => {
+  const piezasPerdidas = {
+    rotas: { detalle: [] },
+    fueraDeMedida: { detalle: [] },
+    incompletas: { detalle: [] },
+  };
+  const base = {
+    piezasPerdidas,
+    maquina: { id: 'm1', nombre: 'Cortadora láser', tag: 'CNC-01' },
+    pieza: { nombre: 'Lente', sku: 'SKU-801' },
+    cantidad: '1',
+    causa: 'Dañada',
+    id: 'merma-1',
+    fecha: '2026-11-27T15:00:00.000Z',
+    registradoPor: 'Ana',
+  };
+
+  assert.equal(crearRegistroMerma({ ...base, categoria: 'otra' }).exito, false);
+  assert.equal(crearRegistroMerma({ ...base, categoria: 'rotas', cantidad: '0' }).exito, false);
+  assert.equal(crearRegistroMerma({ ...base, categoria: 'rotas', causa: ' ' }).exito, false);
 });

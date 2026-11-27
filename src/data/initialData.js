@@ -67,22 +67,22 @@ export const MAQUINAS_INICIALES = [
 
 export const PIEZAS_PERDIDAS_INICIALES = {
   rotas: {
-    titulo: 'Piezas Rotas / Dañadas',
-    descripcion: 'Daño físico o fractura durante operación en taller',
+    titulo: 'Piezas que llegaron rotas o dañadas',
+    descripcion: 'Piezas recibidas con daño físico, roturas o fracturas',
     detalle: [
       { id: 'l1', sku: 'SKU-7742', nombre: 'Cuchilla Superior Overlock', cantidad: 4, causa: 'Impacto con perno guía', fecha: '2026-11-12' },
       { id: 'l2', sku: 'SKU-802', nombre: 'Espejo Reflector Molibdeno', cantidad: 3, causa: 'Fisura por choque térmico', fecha: '2026-11-14' }
     ]
   },
   fueraDeMedida: {
-    titulo: 'Fuera de Medida / Tolerancia',
+    titulo: 'Medidas incorrectas o fuera de tolerancia',
     descripcion: 'No cumplen especificaciones técnicas de fábrica',
     detalle: [
       { id: 'l3', sku: 'SKU-7744', nombre: 'Agujas B-27 #14', cantidad: 4, causa: 'Calibre fuera de norma (desviación)', fecha: '2026-11-13' }
     ]
   },
   incompletas: {
-    titulo: 'Llegaron Incompletas / Faltantes',
+    titulo: 'Faltantes o paquetes incompletos',
     descripcion: 'Inconsistencia en empaque o piezas de proveedor',
     detalle: [
       { id: 'l4', sku: 'SKU-803', nombre: 'Correa Dentada Eje X', cantidad: 2, causa: 'Faltó kit de tornillería', fecha: '2026-11-10' },

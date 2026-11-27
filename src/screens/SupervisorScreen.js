@@ -17,7 +17,6 @@ export default function SupervisorScreen({ navigation }) {
   const { validarCredencialesAdmin, estaAutenticado, usuarioActual } = useApp();
   const [usuario, setUsuario] = useState('');
   const [clave, setClave] = useState('');
-  const [claveVisible, setClaveVisible] = useState(false);
   const [error, setError] = useState('');
   const [intentos, setIntentos] = useState(0);
 
@@ -136,14 +135,11 @@ export default function SupervisorScreen({ navigation }) {
               placeholderTextColor="#94A3B8"
               value={clave}
               onChangeText={(t) => { setClave(t); setError(''); }}
-              secureTextEntry={!claveVisible}
+              secureTextEntry
               autoCapitalize="none"
               returnKeyType="done"
               onSubmitEditing={handleValidar}
             />
-            <TouchableOpacity onPress={() => setClaveVisible(!claveVisible)} style={styles.eyeBtn}>
-              <Text style={styles.eyeText}>{claveVisible ? '🙈' : '👁️'}</Text>
-            </TouchableOpacity>
           </View>
 
           {/* Error */}
@@ -245,8 +241,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: '#0F172A',
   },
-  eyeBtn: { padding: 6 },
-  eyeText: { fontSize: 18 },
   errorBox: {
     backgroundColor: '#FEF2F2',
     borderRadius: 8,

@@ -91,15 +91,26 @@ export default function OrdersScreen({ navigation }) {
 
         <Text style={styles.sectionTitle}>ÓRDENES EN PROCESO Y RECIBIDAS:</Text>
 
-        <View style={styles.filters}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.filters}
+          accessibilityLabel="Filtros de pedidos"
+        >
           {['En proceso', 'Cancelado', 'Confirmado'].map((status) => (
-            <TouchableOpacity key={status} onPress={() => setFiltro(status)} style={[styles.filter, filtro === status && styles.filterSelected]}>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityState={{ selected: filtro === status }}
+              key={status}
+              onPress={() => setFiltro(status)}
+              style={[styles.filter, filtro === status && styles.filterSelected]}
+            >
               <Text style={[styles.filterText, filtro === status && styles.filterTextSelected]}>
                 {status === 'Cancelado' ? 'Cancelados' : status === 'Confirmado' ? 'Confirmados' : status}
               </Text>
             </TouchableOpacity>
           ))}
-        </View>
+        </ScrollView>
         {pedidos.filter((item) => normalizarEstadoPedido(item.estado) === filtro).map((pedido) => {
           const esTransito = normalizarEstadoPedido(pedido.estado) === 'En proceso';
           const estadoColor = esTransito ? COLORS.warning : normalizarEstadoPedido(pedido.estado) === 'Cancelado' ? COLORS.danger : '#2E7D32';
@@ -347,8 +358,8 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: 'bold',
   },
-  filters: { flexDirection: 'row', gap: 6, marginBottom: 10 },
-  filter: { flex: 1, paddingVertical: 9, alignItems: 'center', borderRadius: 8, backgroundColor: '#E2E8F0' },
+  filters: { flexDirection: 'row', gap: 8, paddingVertical: 2, marginBottom: 10 },
+  filter: { minWidth: 94, paddingHorizontal: 14, paddingVertical: 9, alignItems: 'center', justifyContent: 'center', borderRadius: 999, backgroundColor: '#E2E8F0' },
   filterSelected: { backgroundColor: COLORS.primary },
   filterText: { color: '#475569', fontWeight: '700', fontSize: 10 },
   filterTextSelected: { color: '#FFFFFF' },

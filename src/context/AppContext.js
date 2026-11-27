@@ -5,6 +5,8 @@ import { ejecutarLimpiezaDeAccesos } from '../services/accessMigration';
 import { COLORS } from '../constants/colors';
 import {
   normalizarEstadoPedido,
+  crearRegistroMerma,
+  CATEGORIAS_MERMA,
   puedeAdministrarEquipo,
   puedeCrearGerentes,
   puedeVerCostos,
@@ -355,6 +357,35 @@ export function AppProvider({ children }) {
     return { exito: true };
   };
 
+  const registrarMerma = async ({ categoria, maquinaId, piezaId, cantidad, causa }) => {
+    if (!estaAutenticado) return { exito: false, mensaje: 'Inicia sesión para registrar merma.' };
+    const maquina = maquinas.find((item) => item.id === maquinaId);
+    const pieza = maquina?.piezas.find((item) => item.id === piezaId);
+    const resultado = crearRegistroMerma({
+      piezasPerdidas,
+      categoria,
+      maquina,
+      pieza,
+      cantidad,
+      causa,
+      id: `merma-${Date.now()}`,
+      fecha: new Date().toISOString(),
+      registradoPor: usuarioActual?.nombre || usuarioActual?.usuario || 'Usuario',
+    });
+    if (!resultado.exito) return resultado;
+
+    const guardado = await storage.setItem(
+      STORAGE_KEYS.MERMAS,
+      JSON.stringify(resultado.piezasPerdidasActualizadas)
+    );
+    if (!guardado) {
+      return { exito: false, mensaje: 'No se pudo guardar el registro. Inténtalo de nuevo.' };
+    }
+
+    setPiezasPerdidas(resultado.piezasPerdidasActualizadas);
+    return { exito: true };
+  };
+
   const actualizarCostoPieza = (piezaId, costo) => {
     if (!puedeVerCostos(usuarioActual?.rol)) return false;
     const parsed = costo === '' ? null : Number(costo);
@@ -594,20 +625,24 @@ export function AppProvider({ children }) {
   // --- CÁLCULO DE MÉTRICAS DINÁMICAS (Memoized) ---
   const metricas = useMemo(() => {
     let piezasCriticasCount = 0;
+    let maquinasConAlertasCount = 0;
     let totalStockUnidades = 0;
     let totalPiezasRegistradas = 0;
     
     maquinas.forEach((m) => {
+      let maquinaConAlerta = false;
       m.piezas.forEach((p) => {
         totalPiezasRegistradas += 1;
         totalStockUnidades += p.stock;
         if (p.stock <= p.stockMinimo) {
           piezasCriticasCount += 1;
+          maquinaConAlerta = true;
         }
       });
+      if (maquinaConAlerta) maquinasConAlertasCount += 1;
     });
 
-    const totalMermaSemanal = Object.values(piezasPerdidas).reduce(
+    const totalMermaRegistrada = Object.values(piezasPerdidas).reduce(
       (acc, cat) => acc + cat.detalle.reduce((cAcc, item) => cAcc + item.cantidad, 0),
       0
     );
@@ -616,9 +651,10 @@ export function AppProvider({ children }) {
 
     return {
       piezasCriticasCount,
+      maquinasConAlertasCount,
       totalStockUnidades,
       totalPiezasRegistradas,
-      totalMermaSemanal,
+      totalMermaRegistrada,
       ordenesEnTransito,
     };
   }, [maquinas, piezasPerdidas, pedidos]);
@@ -648,9 +684,10 @@ export function AppProvider({ children }) {
         restablecerDatosFabrica,
         metricas: estaAutenticado ? metricas : {
           piezasCriticasCount: 0,
+          maquinasConAlertasCount: 0,
           totalStockUnidades: 0,
           totalPiezasRegistradas: 0,
-          totalMermaSemanal: 0,
+          totalMermaRegistrada: 0,
           ordenesEnTransito: 0,
         },
         adminCreds: estaAutenticado && puedeCrearGerentes(usuarioActual?.rol) ? adminCreds : null,
@@ -678,6 +715,8 @@ export function AppProvider({ children }) {
         reintentarMigracionAccesos,
         clasificarPieza,
         registrarMantenimiento,
+        registrarMerma,
+        categoriasMerma: CATEGORIAS_MERMA,
         actualizarCostoPieza,
         actualizarCostoProduccionHora,
         iniciarSesionTrabajador,

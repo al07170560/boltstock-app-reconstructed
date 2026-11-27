@@ -4,6 +4,8 @@ const PROVEEDORES_POR_TAMANO = {
   grande: 'Proveedor de Piezas Grandes',
 };
 
+const CATEGORIAS_MERMA = ['rotas', 'fueraDeMedida', 'incompletas'];
+
 function puedeVerCostos(rol) {
   return rol === 'owner' || rol === 'manager';
 }
@@ -117,8 +119,59 @@ function resumirMantenimientos(registros, costosPiezas, costosMaquinas) {
   });
 }
 
+function crearRegistroMerma({
+  piezasPerdidas,
+  categoria,
+  maquina,
+  pieza,
+  cantidad,
+  causa,
+  id,
+  fecha,
+  registradoPor,
+}) {
+  const categoriaMerma = piezasPerdidas?.[categoria];
+  const cantidadValidada = typeof cantidad === 'string' && !cantidad.trim()
+    ? Number.NaN
+    : Number(cantidad);
+  if (!CATEGORIAS_MERMA.includes(categoria) || !Array.isArray(categoriaMerma?.detalle)) {
+    return { exito: false, mensaje: 'Selecciona una categoría de merma válida.' };
+  }
+  if (!maquina || !pieza || !Number.isInteger(cantidadValidada) || cantidadValidada < 1
+    || typeof causa !== 'string' || !causa.trim()) {
+    return { exito: false, mensaje: 'Elige una pieza e indica una cantidad y un motivo válidos.' };
+  }
+
+  const registro = {
+    id,
+    maquinaId: maquina.id,
+    piezaId: pieza.id,
+    sku: pieza.sku,
+    nombre: pieza.nombre,
+    unidad: pieza.unidad || 'unid.',
+    cantidad: cantidadValidada,
+    causa: causa.trim(),
+    fecha,
+    maquina: maquina.nombre,
+    maquinaTag: maquina.tag,
+    registradoPor,
+  };
+  return {
+    exito: true,
+    registro,
+    piezasPerdidasActualizadas: {
+      ...piezasPerdidas,
+      [categoria]: {
+        ...categoriaMerma,
+        detalle: [registro, ...categoriaMerma.detalle],
+      },
+    },
+  };
+}
+
 module.exports = {
   PROVEEDORES_POR_TAMANO,
+  CATEGORIAS_MERMA,
   puedeAdministrarEquipo,
   puedeCrearGerentes,
   puedeVerCostos,
@@ -130,4 +183,5 @@ module.exports = {
   autenticarTrabajador,
   normalizarEstadoPedido,
   resumirMantenimientos,
+  crearRegistroMerma,
 };

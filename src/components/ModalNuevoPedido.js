@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Modal,
   StyleSheet,
@@ -34,7 +34,7 @@ export default function ModalNuevoPedido({ visible, onClose }) {
 
   const [codigoIngresado, setCodigoIngresado] = useState(catalogoPiezas[0]?.sku || 'SKU-7742');
   const [cantidad, setCantidad] = useState(10);
-  const [tamano, setTamano] = useState('');
+  const [tamanoManual, setTamanoManual] = useState('');
 
   // Buscar automáticamente la pieza en cuanto se escribe o selecciona el código
   const piezaDetectada = useMemo(() => {
@@ -44,12 +44,15 @@ export default function ModalNuevoPedido({ visible, onClose }) {
     );
   }, [codigoIngresado, catalogoPiezas]);
 
-  useEffect(() => {
-    setTamano(piezaDetectada?.tamano || '');
-  }, [piezaDetectada?.id, piezaDetectada?.tamano]);
+  const tamano = piezaDetectada?.tamano || tamanoManual;
+
+  const cambiarCodigo = (value) => {
+    setCodigoIngresado(value);
+    setTamanoManual('');
+  };
 
   const seleccionarTamano = (value) => {
-    setTamano(value);
+    setTamanoManual(value);
     if (piezaDetectada) clasificarPieza(piezaDetectada.maquinaId, piezaDetectada.id, value);
   };
 
@@ -108,7 +111,7 @@ export default function ModalNuevoPedido({ visible, onClose }) {
               placeholder="Ej. SKU-7742, SKU-801, SKU-910..."
               placeholderTextColor="#94A3B8"
               value={codigoIngresado}
-              onChangeText={setCodigoIngresado}
+              onChangeText={cambiarCodigo}
               autoCapitalize="characters"
             />
 
@@ -121,7 +124,7 @@ export default function ModalNuevoPedido({ visible, onClose }) {
                   <TouchableOpacity
                     key={p.id}
                     style={[styles.chip, isSelected && styles.chipSelected]}
-                    onPress={() => setCodigoIngresado(p.sku)}
+                    onPress={() => cambiarCodigo(p.sku)}
                   >
                     <Text style={[styles.chipText, isSelected && styles.chipTextSelected]}>
                       {p.sku}
@@ -149,7 +152,7 @@ export default function ModalNuevoPedido({ visible, onClose }) {
             ) : (
               <View style={styles.unregisteredCard}>
                 <Text style={styles.unregisteredText}>
-                  ℹ️ Código no registrado en catálogo. Se registrará como nuevo ítem SKU: "{codigoIngresado.trim().toUpperCase()}".
+                  ℹ️ Código no registrado en catálogo. Se registrará como nuevo ítem SKU: &quot;{codigoIngresado.trim().toUpperCase()}&quot;.
                 </Text>
               </View>
             )}

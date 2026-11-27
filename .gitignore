@@ -3,12 +3,19 @@ node_modules/
 dist/
 web-build/
 *.tsbuildinfo
-.env*
+.env
+.env.*
+!.env.example
 *.jks
 *.keystore
 *.p12
 *.p8
 *.key
+*.pem
+*.apk
+*.aab
+*.idsig
+*.dex
 
 android/.gradle/
 android/.cxx/
