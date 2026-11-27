@@ -106,13 +106,15 @@ export default function CompanyScreen({ navigation }) {
         </TouchableOpacity>
 
         {/* Botón cambiar PIN / Seguridad Admin */}
-        <TouchableOpacity
-          style={styles.securityButton}
-          onPress={() => navigation?.navigate('Supervisor')}
-          activeOpacity={0.75}
-        >
-          <Text style={styles.securityButtonText}>🛡️ Cambiar credenciales del dueño</Text>
-        </TouchableOpacity>
+        {usuarioActual?.rol === 'owner' && (
+          <TouchableOpacity
+            style={styles.securityButton}
+            onPress={() => navigation?.navigate('Supervisor')}
+            activeOpacity={0.75}
+          >
+            <Text style={styles.securityButtonText}>🛡️ Cambiar credenciales del dueño</Text>
+          </TouchableOpacity>
+        )}
 
         {/* Botón de restablecer datos locales */}
         {usuarioActual?.rol === 'owner' && (

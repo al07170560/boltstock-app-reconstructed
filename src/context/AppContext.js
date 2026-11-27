@@ -5,10 +5,16 @@ import { COLORS } from '../constants/colors';
 import {
   normalizarEstadoPedido,
   puedeAdministrarEquipo,
+  puedeCrearGerentes,
   puedeVerCostos,
   PROVEEDORES_POR_TAMANO,
   esClaveValida,
+  normalizarUsuario,
+  usuarioDisponible,
   esPinTrabajadorValido,
+  crearCuentaEquipo,
+  autenticarTrabajador,
+  migrarCuentaTrabajadorAntigua as prepararMigracionTrabajador,
 } from '../domain/businessRules';
 import {
   EMPRESAS_DISPONIBLES,
@@ -117,15 +123,29 @@ export function AppProvider({ children }) {
           try {
             const saved = JSON.parse(equipoVal);
             if (Array.isArray(saved)) {
-              setEquipo(saved.filter((member) => (
+              const miembrosValidos = saved.filter((member) => (
                 member
                 && typeof member.id === 'string'
                 && typeof member.nombre === 'string'
+                && member.nombre.trim()
                 && ((member.rol === 'worker' && esPinTrabajadorValido(member.pin))
                   || (member.rol === 'manager'
-                    && typeof member.usuario === 'string'
+                    && normalizarUsuario(member.usuario)
                     && esClaveValida(member.clave)))
-              )));
+              ));
+              const normalizado = miembrosValidos.map((member) => {
+                if (member.rol !== 'worker') return member;
+                const hasUsername = Boolean(normalizarUsuario(member.usuario));
+                return {
+                  ...member,
+                  usuario: hasUsername ? member.usuario.trim() : undefined,
+                  requiereUsuario: !hasUsername,
+                };
+              });
+              setEquipo(normalizado);
+              if (JSON.stringify(normalizado) !== JSON.stringify(saved)) {
+                storage.setItem(STORAGE_KEYS.EQUIPO, JSON.stringify(normalizado));
+              }
             }
           } catch (e) {}
         }
@@ -194,42 +214,27 @@ export function AppProvider({ children }) {
   };
 
   const crearUsuarioEquipo = ({ nombre, rol, usuario, clave, pin }) => {
-    if (!puedeAdministrarEquipo(usuarioActual?.rol)) {
-      return { exito: false, mensaje: 'Solo el dueño puede administrar el equipo.' };
-    }
-    const nombreLimpio = nombre?.trim();
-    const usuarioLimpio = usuario?.trim();
-    if (!nombreLimpio || !['worker', 'manager'].includes(rol)) {
-      return { exito: false, mensaje: 'Ingresa un nombre y un rol válido.' };
-    }
-    if (rol === 'worker' && !esPinTrabajadorValido(pin)) {
-      return { exito: false, mensaje: 'El PIN del trabajador debe tener entre 4 y 6 dígitos.' };
-    }
-    if (rol === 'manager' && (!usuarioLimpio || !esClaveValida(clave))) {
-      return { exito: false, mensaje: 'El gerente necesita usuario y contraseña de al menos 8 caracteres.' };
-    }
-    const duplicate = equipo.some((member) => (
-      member.rol === rol
-      && (rol === 'worker'
-        ? member.nombre.toLocaleLowerCase() === nombreLimpio.toLocaleLowerCase()
-        : member.usuario.toLocaleLowerCase() === usuarioLimpio.toLocaleLowerCase())
-    ));
-    if (duplicate || (rol === 'manager'
-      && usuarioLimpio.toLocaleLowerCase() === adminCreds.usuario.toLocaleLowerCase())) {
-      return { exito: false, mensaje: 'Ya existe una cuenta con ese nombre o usuario.' };
-    }
-    const member = {
-      id: `usr-${Date.now()}`,
+    const result = crearCuentaEquipo({
+      equipo,
+      rolActor: estaAutenticado ? usuarioActual?.rol : null,
       rol,
-      nombre: nombreLimpio,
-      ...(rol === 'worker' ? { pin } : { usuario: usuarioLimpio, clave: clave.trim() }),
-    };
-    guardarEquipo([...equipo, member]);
+      nombre,
+      usuario,
+      clave,
+      pin,
+      usuarioDueño: adminCreds?.usuario,
+    });
+    if (!result.exito) return result;
+    guardarEquipo(result.equipoActualizado);
     return { exito: true };
   };
 
   const eliminarUsuarioEquipo = (id) => {
-    if (!puedeAdministrarEquipo(usuarioActual?.rol)) return { exito: false, mensaje: 'Solo el dueño puede administrar el equipo.' };
+    const miembro = equipo.find((item) => item.id === id);
+    if (!estaAutenticado || !puedeAdministrarEquipo(usuarioActual?.rol)
+      || (usuarioActual?.rol === 'manager' && miembro?.rol !== 'worker')) {
+      return { exito: false, mensaje: 'No tienes permiso para eliminar esa cuenta.' };
+    }
     guardarEquipo(equipo.filter((member) => member.id !== id));
     return { exito: true };
   };
@@ -431,32 +436,45 @@ export function AppProvider({ children }) {
   };
 
   // --- CONTROL DE ACCESO / SEGURIDAD INDUSTRIAL ---
-  const iniciarSesionTrabajador = (nombre, pin) => {
+  const iniciarSesionTrabajador = (usuario, pin) => {
     if (!adminCreds) return { exito: false, mensaje: 'Primero debe configurarse la cuenta del dueño.' };
-    const nombreNormalizado = nombre?.trim().toLocaleLowerCase();
-    const miembro = equipo.find((item) => (
-      item.rol === 'worker'
-      && item.nombre.toLocaleLowerCase() === nombreNormalizado
-      && item.pin === pin
-    ));
+    const miembro = autenticarTrabajador(equipo, usuario, pin);
     if (miembro) {
       setEstaAutenticado(true);
       setUsuarioActual({ id: miembro.id, nombre: miembro.nombre, rol: 'worker' });
       return { exito: true };
     }
-    return { exito: false, mensaje: 'Nombre o PIN de trabajador incorrecto.' };
+    return { exito: false, mensaje: 'Usuario o PIN de trabajador incorrecto. Las cuentas antiguas deben actualizar su usuario.' };
+  };
+
+  const migrarCuentaTrabajadorAntigua = (credenciales) => {
+    if (!adminCreds) return { exito: false, mensaje: 'Primero debe configurarse la cuenta del dueño.' };
+    const result = prepararMigracionTrabajador({
+      ...credenciales,
+      equipo,
+      usuarioDueño: adminCreds.usuario,
+    });
+    if (!result.exito) return result;
+    guardarEquipo(result.equipoActualizado);
+    setEstaAutenticado(true);
+    setUsuarioActual({ id: result.miembro.id, nombre: result.miembro.nombre, rol: 'worker' });
+    return { exito: true };
   };
 
   const crearCuentaDueño = ({ nombre, usuario, clave }) => {
     if (adminCreds) {
       return { exito: false, mensaje: 'La cuenta del dueño ya está configurada.' };
     }
-    const usuarioLimpio = usuario?.trim();
-    const claveLimpia = clave?.trim();
-    if (!usuarioLimpio || !esClaveValida(claveLimpia)) {
-      return { exito: false, mensaje: 'Ingresa un usuario y una contraseña de al menos 8 caracteres.' };
+    const nombreLimpio = typeof nombre === 'string' ? nombre.trim() : '';
+    const usuarioLimpio = typeof usuario === 'string' ? usuario.trim() : '';
+    const claveLimpia = typeof clave === 'string' ? clave.trim() : '';
+    if (!nombreLimpio || !usuarioLimpio || !esClaveValida(claveLimpia)) {
+      return { exito: false, mensaje: 'Ingresa nombre, usuario y contraseña de al menos 8 caracteres.' };
     }
-    const dueño = { nombre: nombre?.trim() || 'Dueño', usuario: usuarioLimpio, clave: claveLimpia };
+    if (!usuarioDisponible(equipo, usuarioLimpio)) {
+      return { exito: false, mensaje: 'Ese usuario ya está asignado a otra cuenta.' };
+    }
+    const dueño = { nombre: nombreLimpio, usuario: usuarioLimpio, clave: claveLimpia };
     setAdminCreds(dueño);
     storage.setItem(STORAGE_KEYS.ADMIN, JSON.stringify(dueño));
     setUsuarioActual({ id: 'owner', nombre: dueño.nombre, usuario: dueño.usuario, rol: 'owner' });
@@ -466,19 +484,22 @@ export function AppProvider({ children }) {
 
   const iniciarSesionConCredenciales = (usuario, clave) => {
     if (!adminCreds) return { exito: false, mensaje: 'Primero debe configurarse la cuenta del dueño.' };
-    const nombreUsuario = usuario?.trim().toLocaleLowerCase();
+    const nombreUsuario = normalizarUsuario(usuario);
     if (adminCreds
-      && nombreUsuario === adminCreds.usuario.toLocaleLowerCase()
-      && clave === adminCreds.clave) {
+      && nombreUsuario === normalizarUsuario(adminCreds.usuario)
+      && typeof clave === 'string'
+      && clave.trim() === adminCreds.clave) {
       setEstaAutenticado(true);
       setUsuarioActual({ id: 'owner', nombre: adminCreds.nombre || 'Dueño', usuario: adminCreds.usuario, rol: 'owner' });
       return { exito: true };
     }
-    const gerente = equipo.find((member) => (
-      member.rol === 'manager'
-      && member.usuario.toLocaleLowerCase() === nombreUsuario
-      && member.clave === clave
-    ));
+    const cuentasConUsuario = equipo.filter((member) => normalizarUsuario(member.usuario) === nombreUsuario);
+    const gerente = cuentasConUsuario.length === 1
+      && cuentasConUsuario[0].rol === 'manager'
+      && typeof clave === 'string'
+      && cuentasConUsuario[0].clave === clave.trim()
+      ? cuentasConUsuario[0]
+      : null;
     if (gerente) {
       setEstaAutenticado(true);
       setUsuarioActual({ id: gerente.id, nombre: gerente.nombre, usuario: gerente.usuario, rol: 'manager' });
@@ -494,29 +515,31 @@ export function AppProvider({ children }) {
 
   // Validar usuario y contraseña de administrador para cambiar clave
   const validarCredencialesAdmin = (usuario, clave) => {
-    if (!adminCreds || !usuario || !clave) return false;
+    if (!estaAutenticado || usuarioActual?.rol !== 'owner' || !adminCreds
+      || typeof usuario !== 'string' || typeof clave !== 'string' || !usuario || !clave) return false;
     return (
-      usuario.trim().toLowerCase() === adminCreds.usuario.toLowerCase() &&
+      normalizarUsuario(usuario) === normalizarUsuario(adminCreds.usuario) &&
       clave.trim() === adminCreds.clave
     );
   };
 
   // Cambiar credenciales del administrador (opcional)  
   const cambiarCredencialesAdmin = async (nuevoUsuario, nuevaClave) => {
-    if (usuarioActual?.rol !== 'owner') {
+    if (!estaAutenticado || usuarioActual?.rol !== 'owner') {
       return { exito: false, mensaje: 'Solo el dueño puede cambiar estas credenciales.' };
     }
-    if (!nuevoUsuario?.trim() || !esClaveValida(nuevaClave)) {
+    const usuarioLimpio = typeof nuevoUsuario === 'string' ? nuevoUsuario.trim() : '';
+    const claveLimpia = typeof nuevaClave === 'string' ? nuevaClave.trim() : '';
+    if (!usuarioLimpio || !esClaveValida(claveLimpia)) {
       return {
         exito: false,
         mensaje: 'El usuario es obligatorio y la contraseña debe tener al menos 8 caracteres.',
       };
     }
-    if (equipo.some((member) => member.rol === 'manager'
-      && member.usuario.toLocaleLowerCase() === nuevoUsuario.trim().toLocaleLowerCase())) {
-      return { exito: false, mensaje: 'Ese usuario ya está asignado a un gerente.' };
+    if (equipo.some((member) => normalizarUsuario(member.usuario) === normalizarUsuario(usuarioLimpio))) {
+      return { exito: false, mensaje: 'Ese usuario ya está asignado a otra cuenta.' };
     }
-    const nuevas = { ...(adminCreds || {}), usuario: nuevoUsuario.trim(), clave: nuevaClave.trim() };
+    const nuevas = { ...(adminCreds || {}), usuario: usuarioLimpio, clave: claveLimpia };
     setAdminCreds(nuevas);
     await storage.setItem(STORAGE_KEYS.ADMIN, JSON.stringify(nuevas));
     return { exito: true };
@@ -584,11 +607,23 @@ export function AppProvider({ children }) {
           totalMermaSemanal: 0,
           ordenesEnTransito: 0,
         },
-        adminCreds: estaAutenticado && puedeAdministrarEquipo(usuarioActual?.rol) ? adminCreds : null,
+        adminCreds: estaAutenticado && puedeCrearGerentes(usuarioActual?.rol) ? adminCreds : null,
         ownerAccountConfigured: Boolean(adminCreds),
         estaAutenticado,
         usuarioActual,
-        equipo: estaAutenticado && puedeAdministrarEquipo(usuarioActual?.rol) ? equipo : [],
+        equipo: estaAutenticado && puedeAdministrarEquipo(usuarioActual?.rol)
+          ? equipo
+            .filter((member) => usuarioActual?.rol === 'owner' || member.rol === 'worker')
+            .map((member) => ({
+              id: member.id,
+              rol: member.rol,
+              nombre: member.nombre,
+              usuario: member.usuario,
+              requiereUsuario: member.rol === 'worker' && (
+                member.requiereUsuario || !normalizarUsuario(member.usuario)
+              ),
+            }))
+          : [],
         mantenimientos: estaAutenticado ? mantenimientos : [],
         costosPiezas: estaAutenticado && puedeVerCostos(usuarioActual?.rol) ? costosPiezas : {},
         costosMaquinas: estaAutenticado && puedeVerCostos(usuarioActual?.rol) ? costosMaquinas : {},
@@ -599,6 +634,7 @@ export function AppProvider({ children }) {
         actualizarCostoPieza,
         actualizarCostoProduccionHora,
         iniciarSesionTrabajador,
+        migrarCuentaTrabajadorAntigua,
         crearCuentaDueño,
         iniciarSesionConCredenciales,
         cerrarSesion,

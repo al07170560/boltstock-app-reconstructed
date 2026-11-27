@@ -3,7 +3,7 @@ import { Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View 
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { COLORS } from '../constants/colors';
 import { useApp } from '../context/AppContext';
-import { puedeAdministrarEquipo } from '../domain/businessRules';
+import { puedeCrearGerentes } from '../domain/businessRules';
 
 export default function CambiarPINScreen({ navigation }) {
   const { usuarioActual, adminCreds, cambiarCredencialesAdmin } = useApp();
@@ -11,7 +11,7 @@ export default function CambiarPINScreen({ navigation }) {
   const [clave, setClave] = useState('');
   const [error, setError] = useState('');
 
-  if (!puedeAdministrarEquipo(usuarioActual?.rol)) {
+  if (!puedeCrearGerentes(usuarioActual?.rol)) {
     return <SafeAreaView style={styles.safe}><Text style={styles.error}>Solo el dueño puede cambiar sus credenciales.</Text></SafeAreaView>;
   }
 

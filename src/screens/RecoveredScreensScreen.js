@@ -223,7 +223,7 @@ export default function RecoveredScreensScreen({ navigation }) {
 
       <View style={styles.homeActions}>
         <ActionButton label="Registrar mantenimiento" onPress={() => navigation.navigate('Mantenimiento')} />
-        {usuarioActual?.rol === 'owner' && (
+        {['owner', 'manager'].includes(usuarioActual?.rol) && (
           <ActionButton label="Administrar equipo" onPress={() => navigation.navigate('Equipo')} variant="tint" />
         )}
         {usuarioActual?.rol === 'owner' && (

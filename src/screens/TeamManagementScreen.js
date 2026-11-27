@@ -3,10 +3,11 @@ import { Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View 
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { COLORS } from '../constants/colors';
 import { useApp } from '../context/AppContext';
-import { puedeAdministrarEquipo } from '../domain/businessRules';
+import { puedeAdministrarEquipo, puedeCrearGerentes } from '../domain/businessRules';
 
 export default function TeamManagementScreen({ navigation }) {
   const { usuarioActual, equipo, crearUsuarioEquipo, eliminarUsuarioEquipo } = useApp();
+  const puedeCrearCuentaGerente = puedeCrearGerentes(usuarioActual?.rol);
   const [rol, setRol] = useState('worker');
   const [nombre, setNombre] = useState('');
   const [pin, setPin] = useState('');
@@ -17,7 +18,7 @@ export default function TeamManagementScreen({ navigation }) {
   if (!puedeAdministrarEquipo(usuarioActual?.rol)) {
     return (
       <SafeAreaView style={styles.safe}>
-        <Text style={styles.denied}>Solo el dueño puede administrar el equipo.</Text>
+        <Text style={styles.denied}>Solo el dueño o gerente puede administrar trabajadores.</Text>
       </SafeAreaView>
     );
   }
@@ -52,11 +53,16 @@ export default function TeamManagementScreen({ navigation }) {
         <Text style={styles.headerTitle}>Equipo de trabajo</Text>
       </View>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Text style={styles.intro}>Crea accesos individuales para el personal. Las credenciales se guardan solo en este dispositivo.</Text>
+        <Text style={styles.intro}>
+          Crea accesos individuales. Dueños y gerentes pueden crear trabajadores; solo el dueño puede crear gerentes.
+          Las credenciales se guardan en este dispositivo.
+        </Text>
         <View style={styles.card}>
           <Text style={styles.title}>Nueva cuenta</Text>
           <View style={styles.roleRow}>
-            {[['worker', 'Trabajador · PIN'], ['manager', 'Gerente · contraseña']].map(([value, label]) => (
+            {(puedeCrearCuentaGerente
+              ? [['worker', 'Trabajador · usuario y PIN'], ['manager', 'Gerente · usuario y contraseña']]
+              : [['worker', 'Trabajador · usuario y PIN']]).map(([value, label]) => (
               <TouchableOpacity key={value} onPress={() => { setRol(value); setError(''); }} style={[styles.roleButton, rol === value && styles.roleSelected]}>
                 <Text style={[styles.roleText, rol === value && styles.roleTextSelected]}>{label}</Text>
               </TouchableOpacity>
@@ -64,6 +70,8 @@ export default function TeamManagementScreen({ navigation }) {
           </View>
           <Text style={styles.label}>NOMBRE</Text>
           <TextInput value={nombre} onChangeText={setNombre} placeholder="Nombre para identificar la cuenta" style={styles.input} />
+          <Text style={styles.label}>USUARIO ÚNICO</Text>
+          <TextInput value={usuario} onChangeText={setUsuario} autoCapitalize="none" autoCorrect={false} placeholder="Usuario para iniciar sesión" style={styles.input} />
           {rol === 'worker' ? (
             <>
               <Text style={styles.label}>PIN PERSONAL (4–6 DÍGITOS)</Text>
@@ -71,8 +79,6 @@ export default function TeamManagementScreen({ navigation }) {
             </>
           ) : (
             <>
-              <Text style={styles.label}>USUARIO</Text>
-              <TextInput value={usuario} onChangeText={setUsuario} autoCapitalize="none" autoCorrect={false} placeholder="Usuario del gerente" style={styles.input} />
               <Text style={styles.label}>CONTRASEÑA (8 CARACTERES MÍNIMO)</Text>
               <TextInput value={clave} onChangeText={setClave} secureTextEntry placeholder="Contraseña" style={styles.input} />
             </>
@@ -82,11 +88,17 @@ export default function TeamManagementScreen({ navigation }) {
         </View>
 
         <Text style={styles.section}>CUENTAS REGISTRADAS ({equipo.length})</Text>
-        {equipo.length === 0 ? <Text style={styles.empty}>Aún no hay cuentas de trabajador o gerente.</Text> : equipo.map((member) => (
+        {equipo.length === 0 ? <Text style={styles.empty}>Aún no hay cuentas disponibles para administrar.</Text> : equipo.map((member) => (
           <View key={member.id} style={styles.member}>
             <View style={styles.memberDetails}>
               <Text style={styles.memberName}>{member.nombre}</Text>
-              <Text style={styles.memberRole}>{member.rol === 'manager' ? `Gerente · ${member.usuario}` : 'Trabajador · acceso con PIN'}</Text>
+              <Text style={styles.memberRole}>
+                {member.rol === 'manager'
+                  ? `Gerente · ${member.usuario}`
+                  : member.requiereUsuario
+                    ? 'Trabajador · debe actualizar su usuario al entrar'
+                    : `Trabajador · usuario ${member.usuario}`}
+              </Text>
             </View>
             <TouchableOpacity accessibilityRole="button" onPress={() => confirmarEliminar(member)}><Text style={styles.remove}>Eliminar</Text></TouchableOpacity>
           </View>

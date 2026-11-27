@@ -116,7 +116,7 @@ export default function HomeScreen({ navigation }) {
         <TouchableOpacity style={styles.bottomNavButton} onPress={() => navigation.navigate('Mantenimiento')}>
           <Text style={styles.bottomNavButtonText}>Registrar mantenimiento / retiro</Text>
         </TouchableOpacity>
-        {usuarioActual?.rol === 'owner' && (
+        {['owner', 'manager'].includes(usuarioActual?.rol) && (
           <TouchableOpacity style={styles.bottomNavButton} onPress={() => navigation.navigate('Equipo')}>
             <Text style={styles.bottomNavButtonText}>Administrar equipo y accesos</Text>
           </TouchableOpacity>

@@ -14,7 +14,7 @@ import { COLORS } from '../constants/colors';
 import { useApp } from '../context/AppContext';
 
 export default function SupervisorScreen({ navigation }) {
-  const { validarCredencialesAdmin, estaAutenticado } = useApp();
+  const { validarCredencialesAdmin, estaAutenticado, usuarioActual } = useApp();
   const [usuario, setUsuario] = useState('');
   const [clave, setClave] = useState('');
   const [claveVisible, setClaveVisible] = useState(false);
@@ -35,6 +35,19 @@ export default function SupervisorScreen({ navigation }) {
       navigation.navigate('Login');
     }
   };
+
+  if (usuarioActual?.rol !== 'owner') {
+    return (
+      <SafeAreaView style={styles.safe}>
+        <Text style={{ color: COLORS.danger, fontWeight: '700', padding: 20 }}>
+          Solo el dueño puede acceder a la seguridad de la cuenta.
+        </Text>
+        <TouchableOpacity onPress={handleRegresar} style={styles.cancelLink}>
+          <Text style={styles.cancelLinkText}>Regresar</Text>
+        </TouchableOpacity>
+      </SafeAreaView>
+    );
+  }
 
   const handleValidar = () => {
     if (!usuario.trim() || !clave.trim()) {

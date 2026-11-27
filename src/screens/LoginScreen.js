@@ -11,8 +11,15 @@ const MODES = [
 ];
 
 export default function LoginScreen() {
-  const { ownerAccountConfigured, iniciarSesionTrabajador, iniciarSesionConCredenciales, crearCuentaDueño } = useApp();
+  const {
+    ownerAccountConfigured,
+    iniciarSesionTrabajador,
+    migrarCuentaTrabajadorAntigua,
+    iniciarSesionConCredenciales,
+    crearCuentaDueño,
+  } = useApp();
   const [mode, setMode] = useState(ownerAccountConfigured ? 'worker' : 'setup');
+  const [migracionAntigua, setMigracionAntigua] = useState(false);
   const [nombre, setNombre] = useState('');
   const [pin, setPin] = useState('');
   const [usuario, setUsuario] = useState('');
@@ -23,7 +30,9 @@ export default function LoginScreen() {
     const result = mode === 'setup'
       ? crearCuentaDueño({ nombre, usuario, clave })
       : mode === 'worker'
-        ? iniciarSesionTrabajador(nombre, pin)
+        ? migracionAntigua
+          ? migrarCuentaTrabajadorAntigua({ nombre, usuario, pin })
+          : iniciarSesionTrabajador(usuario, pin)
         : iniciarSesionConCredenciales(usuario, clave);
     if (!result.exito) {
       setError(result.mensaje);
@@ -50,7 +59,7 @@ export default function LoginScreen() {
                 accessibilityRole="button"
                 accessibilityState={{ selected: mode === item.id }}
                 style={[styles.modeButton, mode === item.id && styles.modeButtonSelected]}
-                onPress={() => { setMode(item.id); setError(''); }}
+                onPress={() => { setMode(item.id); setMigracionAntigua(false); setError(''); }}
               >
                 <Text style={[styles.modeText, mode === item.id && styles.modeTextSelected]}>{item.label}</Text>
               </TouchableOpacity>
@@ -73,28 +82,64 @@ export default function LoginScreen() {
               <TextInput autoCapitalize="none" onChangeText={setClave} placeholder="Contraseña" secureTextEntry style={styles.input} value={clave} />
             </>
           ) : mode === 'worker' ? (
-            <>
-              <Text style={styles.label}>NOMBRE REGISTRADO</Text>
-              <TextInput
-                autoCapitalize="words"
-                autoCorrect={false}
-                onChangeText={(value) => { setNombre(value); setError(''); }}
-                placeholder="Nombre del trabajador"
-                style={styles.input}
-                value={nombre}
-              />
-              <Text style={styles.label}>PIN PERSONAL</Text>
-              <TextInput
-                keyboardType="number-pad"
-                maxLength={6}
-                onChangeText={(value) => { setPin(value.replace(/\D/g, '')); setError(''); }}
-                placeholder="PIN de 4 a 6 dígitos"
-                secureTextEntry
-                style={styles.input}
-                value={pin}
-              />
-              <Text style={styles.helper}>El dueño crea la cuenta y asigna este PIN.</Text>
-            </>
+            migracionAntigua ? (
+              <>
+                <Text style={styles.helper}>Las cuentas anteriores deben completar un usuario único antes de entrar.</Text>
+                <Text style={styles.label}>NOMBRE REGISTRADO</Text>
+                <TextInput
+                  autoCapitalize="words"
+                  autoCorrect={false}
+                  onChangeText={(value) => { setNombre(value); setError(''); }}
+                  placeholder="Nombre usado antes"
+                  style={styles.input}
+                  value={nombre}
+                />
+                <Text style={styles.label}>PIN ANTERIOR</Text>
+                <TextInput
+                  keyboardType="number-pad"
+                  maxLength={6}
+                  onChangeText={(value) => { setPin(value.replace(/\D/g, '')); setError(''); }}
+                  placeholder="PIN de 4 a 6 dígitos"
+                  secureTextEntry
+                  style={styles.input}
+                  value={pin}
+                />
+                <Text style={styles.label}>ELIGE UN USUARIO ÚNICO</Text>
+                <TextInput
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  onChangeText={(value) => { setUsuario(value); setError(''); }}
+                  onSubmitEditing={submit}
+                  placeholder="Usuario nuevo"
+                  style={styles.input}
+                  value={usuario}
+                />
+              </>
+            ) : (
+              <>
+                <Text style={styles.label}>USUARIO</Text>
+                <TextInput
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  onChangeText={(value) => { setUsuario(value); setError(''); }}
+                  placeholder="Usuario del trabajador"
+                  style={styles.input}
+                  value={usuario}
+                />
+                <Text style={styles.label}>PIN PERSONAL</Text>
+                <TextInput
+                  keyboardType="number-pad"
+                  maxLength={6}
+                  onChangeText={(value) => { setPin(value.replace(/\D/g, '')); setError(''); }}
+                  onSubmitEditing={submit}
+                  placeholder="PIN de 4 a 6 dígitos"
+                  secureTextEntry
+                  style={styles.input}
+                  value={pin}
+                />
+                <Text style={styles.helper}>El dueño o gerente crea la cuenta y asigna el usuario y PIN.</Text>
+              </>
+            )
           ) : (
             <>
               <Text style={styles.label}>USUARIO</Text>
@@ -121,8 +166,26 @@ export default function LoginScreen() {
           )}
           {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
           <TouchableOpacity accessibilityRole="button" onPress={submit} style={styles.submit}>
-            <Text style={styles.submitText}>{mode === 'setup' ? 'Crear cuenta del dueño' : 'Entrar'}</Text>
+            <Text style={styles.submitText}>
+              {mode === 'setup' ? 'Crear cuenta del dueño' : migracionAntigua ? 'Actualizar acceso y entrar' : 'Entrar'}
+            </Text>
           </TouchableOpacity>
+          {mode === 'worker' ? (
+            <TouchableOpacity
+              accessibilityRole="button"
+              onPress={() => {
+                setMigracionAntigua(!migracionAntigua);
+                setNombre('');
+                setUsuario('');
+                setPin('');
+                setError('');
+              }}
+            >
+              <Text style={styles.legacyLink}>
+                {migracionAntigua ? 'Volver al acceso actual' : '¿Tu cuenta anterior solo tenía nombre y PIN?'}
+              </Text>
+            </TouchableOpacity>
+          ) : null}
         </View>
         <Text style={styles.notice}>Las cuentas se guardan en este dispositivo. No hay sincronización centralizada.</Text>
       </ScrollView>
@@ -150,5 +213,6 @@ const styles = StyleSheet.create({
   error: { color: COLORS.danger, fontSize: 12, fontWeight: '700', marginTop: 12 },
   submit: { backgroundColor: COLORS.primary, padding: 14, alignItems: 'center', borderRadius: 10, marginTop: 18 },
   submitText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
+  legacyLink: { color: COLORS.primary, fontSize: 12, fontWeight: '700', textAlign: 'center', marginTop: 16 },
   notice: { color: '#64748B', fontSize: 11, lineHeight: 17, textAlign: 'center', marginTop: 18 },
 });
