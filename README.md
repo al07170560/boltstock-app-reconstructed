@@ -1,0 +1,46 @@
+# Proyecto recuperado de mi-primera-app
+
+Este directorio contiene un scaffold Expo/React Native independiente y los artefactos estáticos recuperados de la APK release. No reemplaza el proyecto de respaldo original.
+
+## Abrir y compilar
+
+1. Instala Node.js y npm y, desde esta carpeta, ejecuta `npm ci`.
+2. Para desarrollo, ejecuta `npm start`; en otra terminal, `npm run android`.
+3. Para Android Studio, configura un JDK 17 o posterior y un Android SDK compatible con la configuración Gradle del proyecto. Abre `android/` y sincroniza Gradle. Se omitió `android/local.properties` porque contiene una ruta de SDK específica de otra máquina.
+
+Las versiones directas están en `package.json` y `package-lock.json`: Expo 58, React 19.3 y React Native 0.88. El APK examinado declara paquete `com.anonymous.miprimeraapp`, versión `1.0.0`, min SDK 24, target SDK 36 y compile SDK 37.
+
+## Qué contiene
+
+- `src/screens/RecoveredScreensScreen.js`: pantalla integrada de inicio, inventario/mermas y pedidos basada en las referencias visuales y conectada al contexto de datos recuperado. Las rutas/pantallas de respaldo siguen disponibles en el proyecto; la nueva pantalla es la entrada principal tras el PIN.
+- `App.js`, `src/`, `assets/` y los manifiestos Gradle: copia del código Expo encontrado en `CODIGO COPIA SEGURIDAD/proyecto-expo-actualizado`; el código no se obtuvo por decompilación del bundle.
+- `android/`: scaffold nativo generado que conserva Gradle Wrapper, manifiestos y fuentes Kotlin. Se excluyeron cachés, salidas de compilación, `local.properties` y el bundle generado anterior.
+- `evidence/apk-extracted/assets/`: los cuatro archivos bajo `assets/` extraídos directamente del APK, incluido el bundle Hermes original.
+- `evidence/apktool-decoded/`: manifiesto XML decodificado, `apktool.yml`, DEX original y los recursos decodificados (1,150 archivos bajo `res/`).
+- `evidence/jadx/`: fuentes Java decompiladas de la actividad y aplicación Android. Son salidas de JADX, no fuentes originales.
+- `evidence/source-archive/`: conserva `App.original_gpt_luna.js`, que estaba en la copia de respaldo pero no es el punto de entrada activo.
+- `evidence/recovery-manifest.json` y `evidence/SHA256SUMS.txt`: inventario y hashes SHA-256 de los artefactos de evidencia.
+
+El código de respaldo describe acceso por PIN/supervisor, inicio, inventario de maquinaria y stock, mermas/piezas perdidas, pedidos y empresa. El bundle de la APK contiene textos y claves de almacenamiento que corroboran partes de ese dominio y también señala estado adicional; véase el informe de evidencia antes de asumir que el scaffold reproduce la release.
+
+La pantalla nueva reutiliza `AppContext`, los formularios existentes para órdenes/mermas y las cifras/entidades del código fuente disponible. Las capturas en `Pantallas Boltstock/Actividad 4` se tomaron como guía de maquetación; los contadores fijos de esas maquetas no se presentan como telemetría de la APK. Los datos se muestran desde el estado local recuperado. La similitud es visual y funcional aproximada, no una comparación píxel a píxel contra la APK ejecutándose.
+
+## Copia privada en GitHub
+
+La carpeta `evidence/` contiene localmente los bytes recuperados. `.gitignore` excluye de la copia remota el bundle Hermes, DEX, recursos decodificados, hashes/inventario detallado y otras salidas crudas; solo se publica `evidence/APK_ANALYSIS.md`. También se excluyen `node_modules`, salidas Gradle, configuración local de SDK y almacenes de claves. El build de `debug` utiliza la configuración estándar de Gradle; el de `release` queda sin firmar hasta que configures una clave propia fuera del repositorio.
+
+Por este filtrado, los paths de evidencia binaria mencionados en este README describen el workspace local y no están presentes en el clon remoto; allí queda el resumen `evidence/APK_ANALYSIS.md`.
+
+## Evidencia y límites
+
+La entrada original fue `C:\Users\ellio\Downloads\mi-primera-app-release.apk` (77,185,745 bytes; SHA-256 `F13157F0176481AB2767E3A3D9FEBCC516ED30CE66656D1EE872D1E976F18D5A`). No se ejecutó ni se modificó, y no se envió a servicios externos.
+
+El bundle es bytecode Hermes (versión HBC 99). El Hermes compiler local pudo inspeccionar y volcar bytecode, pero no recuperar JavaScript fuente; no se encontró source map dentro del APK. Además, el bundle incluido en el scaffold de respaldo no coincide por hash con el bundle release. Por ello, el código del scaffold es una base recuperada del respaldo existente, no una reconstrucción comprobada del estado exacto de la APK ni una equivalencia funcional garantizada. El bundle release intacto está incluido para análisis posterior.
+
+JADX 1.5.7 produjo fuentes para el wrapper Android, pero terminó con 29 errores de decompilación; la lógica de negocio principal reside en el bundle React Native, no en esas clases Java. Apktool 3.0.3 decodificó recursos y manifiesto correctamente.
+
+Metro exportó la app para Android correctamente desde la pantalla nueva. El ensamblado Gradle no se completó: `assembleDebug --offline` falló al buscar `node_modules/react-native/gradle/libs.versions.toml`. La instalación local `npm ci` se detuvo antes de completar la extracción de paquetes, primero tras 356 segundos sin salida y luego, al reintentar offline, tras 120 segundos; por ello ese archivo falta en el `node_modules` parcial. El intento de build no permite concluir que el proyecto falle con una instalación íntegra. Repite `npm ci` en una red con acceso a npm y luego `npm run android` (o abre `android/` con un SDK/JDK compatibles).
+
+Se intentó el CLI del REA local, pero no pudo arrancar: el checkout no contiene `native/windows/build/manifest.json` ni `rea-windows-x64.node`, y no están instalados los compiladores MinGW-w64 que sus instrucciones requieren para generar esos artefactos en Windows. No se usó un binario precompilado de una revisión no verificada. El análisis estático alternativo se hizo localmente con Android SDK `aapt`, Apktool, JADX y el Hermes compiler disponible.
+
+El proyecto usa persistencia local y datos de ejemplo. Revisa `src/context/AppContext.js` y `src/data/initialData.js` antes de distribuirlo. No se recuperan claves de firma, estado local de usuarios/dispositivo ni servicios externos que no estén en los artefactos.

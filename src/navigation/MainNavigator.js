@@ -1,0 +1,43 @@
+import React from 'react';
+import { createStackNavigator } from '@react-navigation/stack';
+import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import HomeScreen from '../screens/HomeScreen';
+import InventoryScreen from '../screens/InventoryScreen';
+import OrdersScreen from '../screens/OrdersScreen';
+import CompanyScreen from '../screens/CompanyScreen';
+import CambiarPINScreen from '../screens/CambiarPINScreen';
+import SupervisorScreen from '../screens/SupervisorScreen';
+import RecoveredScreensScreen from '../screens/RecoveredScreensScreen';
+
+const Tab = createBottomTabNavigator();
+const Stack = createStackNavigator();
+
+// Tabs principales de la app
+function AppTabs() {
+  return (
+    <Tab.Navigator
+      initialRouteName="Inicio"
+      screenOptions={{
+        headerShown: false,
+        tabBarStyle: { display: 'none' },
+      }}
+    >
+      <Tab.Screen name="Inicio" component={HomeScreen} />
+      <Tab.Screen name="Inventario" component={InventoryScreen} />
+      <Tab.Screen name="Pedidos" component={OrdersScreen} />
+      <Tab.Screen name="Empresa" component={CompanyScreen} />
+    </Tab.Navigator>
+  );
+}
+
+// Navegador principal: tabs + pantallas modales de supervisor/PIN
+export default function MainNavigator() {
+  return (
+    <Stack.Navigator initialRouteName="RecoveredScreens" screenOptions={{ headerShown: false }}>
+      <Stack.Screen name="RecoveredScreens" component={RecoveredScreensScreen} />
+      <Stack.Screen name="AppTabs" component={AppTabs} />
+      <Stack.Screen name="Supervisor" component={SupervisorScreen} />
+      <Stack.Screen name="CambiarPIN" component={CambiarPINScreen} />
+    </Stack.Navigator>
+  );
+}
