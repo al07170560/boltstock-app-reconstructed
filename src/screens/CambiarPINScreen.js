@@ -6,7 +6,7 @@ import { useApp } from '../context/AppContext';
 import { puedeCrearGerentes } from '../domain/businessRules';
 
 export default function CambiarPINScreen({ navigation }) {
-  const { usuarioActual, adminCreds, cambiarCredencialesAdmin } = useApp();
+  const { usuarioActual, adminCreds, cambiarCredencialesAdmin, restablecerAccesos } = useApp();
   const [usuario, setUsuario] = useState('');
   const [clave, setClave] = useState('');
   const [error, setError] = useState('');
@@ -27,6 +27,22 @@ export default function CambiarPINScreen({ navigation }) {
     Alert.alert('Credenciales actualizadas', 'La nueva contraseña se usará la próxima vez que inicies sesión.');
   };
 
+  const confirmarRestablecerAccesos = () => Alert.alert(
+    'Restablecer accesos',
+    'Se eliminarán la cuenta del dueño, gerentes y trabajadores, y se cerrará la sesión. El inventario, pedidos, mantenimientos, costos y preferencias se conservarán. Después deberás crear una cuenta de dueño nueva.',
+    [
+      { text: 'Cancelar', style: 'cancel' },
+      {
+        text: 'Restablecer accesos',
+        style: 'destructive',
+        onPress: async () => {
+          const result = await restablecerAccesos();
+          if (!result.exito) Alert.alert('No se pudo restablecer', result.mensaje);
+        },
+      },
+    ]
+  );
+
   return (
     <SafeAreaView style={styles.safe}>
       <View style={styles.header}>
@@ -44,6 +60,15 @@ export default function CambiarPINScreen({ navigation }) {
           {error ? <Text style={styles.error}>{error}</Text> : null}
           <TouchableOpacity onPress={guardar} style={styles.save}><Text style={styles.saveText}>Guardar credenciales</Text></TouchableOpacity>
           <Text style={styles.note}>Credenciales locales del prototipo; no se sincronizan ni se guardan en un servidor.</Text>
+        </View>
+        <View style={styles.resetCard}>
+          <Text style={styles.resetTitle}>Restablecer accesos</Text>
+          <Text style={styles.note}>
+            Borra las cuentas guardadas sin eliminar inventario, pedidos ni registros comerciales.
+          </Text>
+          <TouchableOpacity accessibilityRole="button" onPress={confirmarRestablecerAccesos} style={styles.resetButton}>
+            <Text style={styles.resetButtonText}>Borrar cuentas y volver al alta</Text>
+          </TouchableOpacity>
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -64,4 +89,8 @@ const styles = StyleSheet.create({
   save: { backgroundColor: COLORS.primary, padding: 13, borderRadius: 9, alignItems: 'center', marginTop: 18 },
   saveText: { color: '#FFFFFF', fontWeight: '800' },
   note: { color: '#64748B', fontSize: 10, lineHeight: 15, marginTop: 12 },
+  resetCard: { backgroundColor: '#FFF7F7', padding: 17, borderRadius: 13, borderWidth: 1, borderColor: '#FECACA', marginTop: 16 },
+  resetTitle: { color: '#991B1B', fontSize: 15, fontWeight: '800' },
+  resetButton: { backgroundColor: '#B91C1C', padding: 13, borderRadius: 9, alignItems: 'center', marginTop: 14 },
+  resetButtonText: { color: '#FFFFFF', fontWeight: '800' },
 });

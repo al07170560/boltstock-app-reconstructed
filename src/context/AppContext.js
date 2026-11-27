@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
 import { View, ActivityIndicator, Text, StyleSheet } from 'react-native';
 import { storage } from '../services/storage';
+import { ejecutarLimpiezaDeAccesos } from '../services/accessMigration';
 import { COLORS } from '../constants/colors';
 import {
   normalizarEstadoPedido,
@@ -14,7 +15,6 @@ import {
   esPinTrabajadorValido,
   crearCuentaEquipo,
   autenticarTrabajador,
-  migrarCuentaTrabajadorAntigua as prepararMigracionTrabajador,
 } from '../domain/businessRules';
 import {
   EMPRESAS_DISPONIBLES,
@@ -30,10 +30,13 @@ const STORAGE_KEYS = {
   PEDIDOS: '@boltstock_pedidos_v1',
   ADMIN: '@boltstock_admin_creds',
   EQUIPO: '@boltstock_equipo_v1',
+  AUTH_MIGRATION: '@boltstock_auth_migration_version',
   MANTENIMIENTOS: '@boltstock_mantenimientos_v1',
   COSTOS_PIEZAS: '@boltstock_costos_piezas_v1',
   COSTOS_MAQUINAS: '@boltstock_costos_maquinas_v1',
 };
+const AUTH_MIGRATION_VERSION = '1';
+const AUTH_KEYS_TO_RESET = [STORAGE_KEYS.ADMIN, STORAGE_KEYS.EQUIPO];
 
 const AppContext = createContext();
 
@@ -52,6 +55,8 @@ export function AppProvider({ children }) {
   const [costosMaquinas, setCostosMaquinas] = useState({});
   const [estaAutenticado, setEstaAutenticado] = useState(false);
   const [usuarioActual, setUsuarioActual] = useState(null);
+  const [authMigrationReady, setAuthMigrationReady] = useState(false);
+  const [authMigrationError, setAuthMigrationError] = useState('');
 
   // 1. CARGA INICIAL DESDE ALMACENAMIENTO LOCAL
   useEffect(() => {
@@ -59,18 +64,26 @@ export function AppProvider({ children }) {
 
     const cargarDatosGuardados = async () => {
       try {
+        const resultadoMigracion = await ejecutarLimpiezaDeAccesos(storage, {
+          claveVersion: STORAGE_KEYS.AUTH_MIGRATION,
+          version: AUTH_MIGRATION_VERSION,
+          clavesAcceso: AUTH_KEYS_TO_RESET,
+        });
+
+        if (!montado) return;
+        const accesosDisponibles = resultadoMigracion.exito && !resultadoMigracion.limpiezaRealizada;
+        setAuthMigrationReady(resultadoMigracion.exito);
+        setAuthMigrationError(resultadoMigracion.exito ? '' : resultadoMigracion.mensaje);
+
         const valores = await storage.multiGet([
           STORAGE_KEYS.EMPRESA,
           STORAGE_KEYS.MAQUINAS,
           STORAGE_KEYS.MERMAS,
           STORAGE_KEYS.PEDIDOS,
-          STORAGE_KEYS.ADMIN,
-          STORAGE_KEYS.EQUIPO,
           STORAGE_KEYS.MANTENIMIENTOS,
           STORAGE_KEYS.COSTOS_PIEZAS,
           STORAGE_KEYS.COSTOS_MAQUINAS,
         ]);
-
         if (!montado) return;
 
         const [
@@ -78,8 +91,6 @@ export function AppProvider({ children }) {
           [, maquinasVal],
           [, mermasVal],
           [, pedidosVal],
-          [, adminVal],
-          [, equipoVal],
           [, mantenimientosVal],
           [, costosPiezasVal],
           [, costosMaquinasVal],
@@ -110,44 +121,53 @@ export function AppProvider({ children }) {
             })));
           } catch (e) {}
         }
-        if (adminVal) {
-          try {
-            const savedOwner = JSON.parse(adminVal);
-            if (typeof savedOwner?.usuario === 'string' && savedOwner.usuario.trim()
-              && typeof savedOwner?.clave === 'string' && savedOwner.clave.trim()) {
-              setAdminCreds(savedOwner);
+        if (accesosDisponibles) {
+          const [adminVal, equipoVal] = await Promise.all([
+            storage.getItemResult(STORAGE_KEYS.ADMIN),
+            storage.getItemResult(STORAGE_KEYS.EQUIPO),
+          ]);
+          if (!montado) return;
+
+          if (!adminVal.exito || !equipoVal.exito) {
+            setAuthMigrationReady(false);
+            setAuthMigrationError('No se pudieron leer las cuentas guardadas. Reintenta para continuar.');
+          } else {
+            if (adminVal.valor) {
+              try {
+                const savedOwner = JSON.parse(adminVal.valor);
+                if (typeof savedOwner?.usuario === 'string' && savedOwner.usuario.trim()
+                  && typeof savedOwner?.clave === 'string' && savedOwner.clave.trim()) {
+                  setAdminCreds(savedOwner);
+                }
+              } catch (e) {}
             }
-          } catch (e) {}
-        }
-        if (equipoVal) {
-          try {
-            const saved = JSON.parse(equipoVal);
-            if (Array.isArray(saved)) {
-              const miembrosValidos = saved.filter((member) => (
-                member
-                && typeof member.id === 'string'
-                && typeof member.nombre === 'string'
-                && member.nombre.trim()
-                && ((member.rol === 'worker' && esPinTrabajadorValido(member.pin))
-                  || (member.rol === 'manager'
+            if (equipoVal.valor) {
+              try {
+                const saved = JSON.parse(equipoVal.valor);
+                if (Array.isArray(saved)) {
+                  const miembrosValidos = saved.filter((member) => (
+                    member
+                    && typeof member.id === 'string'
+                    && typeof member.nombre === 'string'
+                    && member.nombre.trim()
+                    && ((member.rol === 'worker' && esPinTrabajadorValido(member.pin))
+                      || (member.rol === 'manager'
+                        && normalizarUsuario(member.usuario)
+                        && esClaveValida(member.clave)))
                     && normalizarUsuario(member.usuario)
-                    && esClaveValida(member.clave)))
-              ));
-              const normalizado = miembrosValidos.map((member) => {
-                if (member.rol !== 'worker') return member;
-                const hasUsername = Boolean(normalizarUsuario(member.usuario));
-                return {
-                  ...member,
-                  usuario: hasUsername ? member.usuario.trim() : undefined,
-                  requiereUsuario: !hasUsername,
-                };
-              });
-              setEquipo(normalizado);
-              if (JSON.stringify(normalizado) !== JSON.stringify(saved)) {
-                storage.setItem(STORAGE_KEYS.EQUIPO, JSON.stringify(normalizado));
-              }
+                  ));
+                  const normalizado = miembrosValidos.map((member) => ({
+                    ...member,
+                    usuario: member.usuario.trim(),
+                  }));
+                  setEquipo(normalizado);
+                  if (JSON.stringify(normalizado) !== JSON.stringify(saved)) {
+                    storage.setItem(STORAGE_KEYS.EQUIPO, JSON.stringify(normalizado));
+                  }
+                }
+              } catch (e) {}
             }
-          } catch (e) {}
+          }
         }
         if (mantenimientosVal) {
           try {
@@ -163,6 +183,10 @@ export function AppProvider({ children }) {
         }
       } catch (error) {
         console.warn('Advertencia al inicializar datos:', error);
+        if (montado) {
+          setAuthMigrationReady(false);
+          setAuthMigrationError('No se pudo completar la actualización de accesos. Reintenta para continuar.');
+        }
       } finally {
         if (montado) {
           setCargandoDatos(false);
@@ -213,10 +237,41 @@ export function AppProvider({ children }) {
     storage.setItem(STORAGE_KEYS.EQUIPO, JSON.stringify(actualizado));
   };
 
+  const ejecutarResetDeAccesos = async () => {
+    const result = await ejecutarLimpiezaDeAccesos(storage, {
+      claveVersion: STORAGE_KEYS.AUTH_MIGRATION,
+      version: AUTH_MIGRATION_VERSION,
+      clavesAcceso: AUTH_KEYS_TO_RESET,
+      forzar: true,
+    });
+    if (!result.exito && !result.limpiezaPendiente) return result;
+    setAdminCreds(null);
+    setEquipo([]);
+    setEstaAutenticado(false);
+    setUsuarioActual(null);
+    setAuthMigrationReady(result.exito);
+    setAuthMigrationError(result.exito ? '' : result.mensaje);
+    return result;
+  };
+
+  const reintentarMigracionAccesos = () => {
+    if (estaAutenticado || authMigrationReady) {
+      return Promise.resolve({ exito: false, mensaje: 'La actualización de accesos no requiere reintento.' });
+    }
+    return ejecutarResetDeAccesos();
+  };
+
+  const restablecerAccesos = () => {
+    if (!authMigrationReady || !estaAutenticado || usuarioActual?.rol !== 'owner') {
+      return Promise.resolve({ exito: false, mensaje: 'Solo el dueño puede restablecer los accesos.' });
+    }
+    return ejecutarResetDeAccesos();
+  };
+
   const crearUsuarioEquipo = ({ nombre, rol, usuario, clave, pin }) => {
     const result = crearCuentaEquipo({
       equipo,
-      rolActor: estaAutenticado ? usuarioActual?.rol : null,
+      rolActor: authMigrationReady && estaAutenticado ? usuarioActual?.rol : null,
       rol,
       nombre,
       usuario,
@@ -231,7 +286,7 @@ export function AppProvider({ children }) {
 
   const eliminarUsuarioEquipo = (id) => {
     const miembro = equipo.find((item) => item.id === id);
-    if (!estaAutenticado || !puedeAdministrarEquipo(usuarioActual?.rol)
+    if (!authMigrationReady || !estaAutenticado || !puedeAdministrarEquipo(usuarioActual?.rol)
       || (usuarioActual?.rol === 'manager' && miembro?.rol !== 'worker')) {
       return { exito: false, mensaje: 'No tienes permiso para eliminar esa cuenta.' };
     }
@@ -437,6 +492,7 @@ export function AppProvider({ children }) {
 
   // --- CONTROL DE ACCESO / SEGURIDAD INDUSTRIAL ---
   const iniciarSesionTrabajador = (usuario, pin) => {
+    if (!authMigrationReady) return { exito: false, mensaje: 'La actualización de accesos aún no está lista.' };
     if (!adminCreds) return { exito: false, mensaje: 'Primero debe configurarse la cuenta del dueño.' };
     const miembro = autenticarTrabajador(equipo, usuario, pin);
     if (miembro) {
@@ -447,21 +503,10 @@ export function AppProvider({ children }) {
     return { exito: false, mensaje: 'Usuario o PIN de trabajador incorrecto. Las cuentas antiguas deben actualizar su usuario.' };
   };
 
-  const migrarCuentaTrabajadorAntigua = (credenciales) => {
-    if (!adminCreds) return { exito: false, mensaje: 'Primero debe configurarse la cuenta del dueño.' };
-    const result = prepararMigracionTrabajador({
-      ...credenciales,
-      equipo,
-      usuarioDueño: adminCreds.usuario,
-    });
-    if (!result.exito) return result;
-    guardarEquipo(result.equipoActualizado);
-    setEstaAutenticado(true);
-    setUsuarioActual({ id: result.miembro.id, nombre: result.miembro.nombre, rol: 'worker' });
-    return { exito: true };
-  };
-
   const crearCuentaDueño = ({ nombre, usuario, clave }) => {
+    if (!authMigrationReady) {
+      return { exito: false, mensaje: 'Completa primero la actualización de accesos.' };
+    }
     if (adminCreds) {
       return { exito: false, mensaje: 'La cuenta del dueño ya está configurada.' };
     }
@@ -483,6 +528,7 @@ export function AppProvider({ children }) {
   };
 
   const iniciarSesionConCredenciales = (usuario, clave) => {
+    if (!authMigrationReady) return { exito: false, mensaje: 'La actualización de accesos aún no está lista.' };
     if (!adminCreds) return { exito: false, mensaje: 'Primero debe configurarse la cuenta del dueño.' };
     const nombreUsuario = normalizarUsuario(usuario);
     if (adminCreds
@@ -609,6 +655,8 @@ export function AppProvider({ children }) {
         },
         adminCreds: estaAutenticado && puedeCrearGerentes(usuarioActual?.rol) ? adminCreds : null,
         ownerAccountConfigured: Boolean(adminCreds),
+        authMigrationReady,
+        authMigrationError,
         estaAutenticado,
         usuarioActual,
         equipo: estaAutenticado && puedeAdministrarEquipo(usuarioActual?.rol)
@@ -619,9 +667,6 @@ export function AppProvider({ children }) {
               rol: member.rol,
               nombre: member.nombre,
               usuario: member.usuario,
-              requiereUsuario: member.rol === 'worker' && (
-                member.requiereUsuario || !normalizarUsuario(member.usuario)
-              ),
             }))
           : [],
         mantenimientos: estaAutenticado ? mantenimientos : [],
@@ -629,12 +674,13 @@ export function AppProvider({ children }) {
         costosMaquinas: estaAutenticado && puedeVerCostos(usuarioActual?.rol) ? costosMaquinas : {},
         crearUsuarioEquipo,
         eliminarUsuarioEquipo,
+        restablecerAccesos,
+        reintentarMigracionAccesos,
         clasificarPieza,
         registrarMantenimiento,
         actualizarCostoPieza,
         actualizarCostoProduccionHora,
         iniciarSesionTrabajador,
-        migrarCuentaTrabajadorAntigua,
         crearCuentaDueño,
         iniciarSesionConCredenciales,
         cerrarSesion,

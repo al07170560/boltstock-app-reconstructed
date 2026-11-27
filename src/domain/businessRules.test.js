@@ -10,7 +10,6 @@ const {
   esPinTrabajadorValido,
   crearCuentaEquipo,
   autenticarTrabajador,
-  migrarCuentaTrabajadorAntigua,
   resumirMantenimientos,
 } = require('./businessRules');
 
@@ -111,24 +110,10 @@ test('rejects empty and duplicate usernames across account roles', () => {
   assert.equal(ownerUsername.exito, false);
 });
 
-test('authenticates workers with username and PIN and forces legacy accounts to migrate uniquely', () => {
-  const legacy = { id: 'w1', rol: 'worker', nombre: 'Ana Pérez', pin: '4852', requiereUsuario: true };
-  const migration = migrarCuentaTrabajadorAntigua({
-    equipo: [legacy],
-    nombre: 'ana pérez',
-    usuario: 'ana.turno',
-    pin: '4852',
-    usuarioDueño: 'dueno',
-  });
-  assert.equal(migration.exito, true);
-  assert.equal(autenticarTrabajador(migration.equipoActualizado, 'ANA.TURNO', '4852').id, 'w1');
-  assert.equal(autenticarTrabajador(migration.equipoActualizado, 'Ana Pérez', '4852'), null);
-  assert.equal(migrarCuentaTrabajadorAntigua({
-    equipo: [legacy, { ...legacy, id: 'w2' }],
-    nombre: 'Ana Pérez',
-    usuario: 'ana.turno',
-    pin: '4852',
-  }).exito, false);
+test('authenticates workers with username and PIN, not their display name', () => {
+  const team = [{ id: 'w1', rol: 'worker', nombre: 'Ana Pérez', usuario: 'ana.turno', pin: '4852' }];
+  assert.equal(autenticarTrabajador(team, 'ANA.TURNO', '4852').id, 'w1');
+  assert.equal(autenticarTrabajador(team, 'Ana Pérez', '4852'), null);
 });
 
 test('normalizes legacy order states into the three operational filters', () => {

@@ -65,7 +65,7 @@ function crearCuentaEquipo({ equipo, rolActor, rol, nombre, usuario, clave, pin,
     rol,
     nombre: nombreLimpio,
     usuario: usuarioLimpio,
-    ...(rol === 'worker' ? { pin, requiereUsuario: false } : { clave: clave.trim() }),
+    ...(rol === 'worker' ? { pin } : { clave: clave.trim() }),
   };
   return { exito: true, miembro, equipoActualizado: [...equipo, miembro] };
 }
@@ -77,39 +77,8 @@ function autenticarTrabajador(equipo, usuario, pin) {
     miembro.rol === 'worker'
     && normalizarUsuario(miembro.usuario) === usuarioBuscado
     && miembro.pin === pin
-    && !miembro.requiereUsuario
   ));
   return coincidencias.length === 1 ? coincidencias[0] : null;
-}
-
-function migrarCuentaTrabajadorAntigua({ equipo, nombre, usuario, pin, usuarioDueño }) {
-  const nombreBuscado = typeof nombre === 'string' ? nombre.trim().toLocaleLowerCase() : '';
-  const usuarioLimpio = typeof usuario === 'string' ? usuario.trim() : '';
-  if (!nombreBuscado || !esPinTrabajadorValido(pin) || !usuarioLimpio) {
-    return { exito: false, mensaje: 'Ingresa el nombre y PIN antiguos, además de un usuario nuevo.' };
-  }
-  const candidatas = equipo.filter((miembro) => (
-    miembro.rol === 'worker'
-    && !normalizarUsuario(miembro.usuario)
-    && miembro.nombre.trim().toLocaleLowerCase() === nombreBuscado
-    && miembro.pin === pin
-  ));
-  if (candidatas.length !== 1) {
-    return { exito: false, mensaje: 'No se encontró una cuenta antigua única. Pide al dueño o gerente que la revise.' };
-  }
-  if (!usuarioDisponible(equipo, usuarioLimpio, usuarioDueño)) {
-    return { exito: false, mensaje: 'Ese usuario ya está asignado a otra cuenta.' };
-  }
-
-  const cuentaAntigua = candidatas[0];
-  const cuentaMigrada = { ...cuentaAntigua, usuario: usuarioLimpio, requiereUsuario: false };
-  return {
-    exito: true,
-    miembro: cuentaMigrada,
-    equipoActualizado: equipo.map((miembro) => (
-      miembro.id === cuentaAntigua.id ? cuentaMigrada : miembro
-    )),
-  };
 }
 
 function normalizarEstadoPedido(estado) {
@@ -159,7 +128,6 @@ module.exports = {
   esPinTrabajadorValido,
   crearCuentaEquipo,
   autenticarTrabajador,
-  migrarCuentaTrabajadorAntigua,
   normalizarEstadoPedido,
   resumirMantenimientos,
 };

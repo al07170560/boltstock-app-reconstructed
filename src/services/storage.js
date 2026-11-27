@@ -11,11 +11,22 @@ export const storage = {
     }
   },
 
+  getItemResult: async (key) => {
+    try {
+      return { exito: true, valor: await AsyncStorage.getItem(key) };
+    } catch (error) {
+      console.warn(`[Storage] Error al leer la clave ${key}:`, error);
+      return { exito: false, valor: null };
+    }
+  },
+
   setItem: async (key, value) => {
     try {
       await AsyncStorage.setItem(key, value);
+      return true;
     } catch (error) {
       console.warn(`[Storage] Error al escribir la clave ${key}:`, error);
+      return false;
     }
   },
 
@@ -31,8 +42,10 @@ export const storage = {
   multiRemove: async (keys) => {
     try {
       await AsyncStorage.multiRemove(keys);
+      return true;
     } catch (error) {
       console.warn('[Storage] Error en multiRemove:', error);
+      return false;
     }
   },
 };

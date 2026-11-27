@@ -95,9 +95,7 @@ export default function TeamManagementScreen({ navigation }) {
               <Text style={styles.memberRole}>
                 {member.rol === 'manager'
                   ? `Gerente · ${member.usuario}`
-                  : member.requiereUsuario
-                    ? 'Trabajador · debe actualizar su usuario al entrar'
-                    : `Trabajador · usuario ${member.usuario}`}
+                  : `Trabajador · usuario ${member.usuario}`}
               </Text>
             </View>
             <TouchableOpacity accessibilityRole="button" onPress={() => confirmarEliminar(member)}><Text style={styles.remove}>Eliminar</Text></TouchableOpacity>
