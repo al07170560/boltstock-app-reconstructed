@@ -8,8 +8,7 @@ import MainNavigator from './src/navigation/MainNavigator';
 
 function RootNavigator() {
   const { estaAutenticado } = useApp();
-  // Sin autenticar → Login / Supervisor / CambiarPIN
-  // Autenticado → App principal con tabs
+  // Supervisor and operational routes stay outside the unauthenticated navigator.
   return estaAutenticado ? <MainNavigator /> : <AuthNavigator />;
 }
 

@@ -96,7 +96,7 @@ export const PEDIDOS_INICIALES = [
     id: 'ped-1',
     codigo: 'BS-2026-098',
     fecha: '14 Nov 2026',
-    estado: 'En Tránsito',
+    estado: 'En proceso',
     proveedor: 'Juki Industrial Spares Co.',
     items: [
       { sku: 'SKU-7742', nombre: 'Cuchilla Superior e Inferior Overlock', cantidad: 12 },
@@ -107,7 +107,7 @@ export const PEDIDOS_INICIALES = [
     id: 'ped-2',
     codigo: 'BS-2026-104',
     fecha: '15 Nov 2026',
-    estado: 'En Tránsito',
+    estado: 'En proceso',
     proveedor: 'Optics & Laser Components Ltd.',
     items: [
       { sku: 'SKU-801', nombre: 'Lente Focalizador Co2 (50.8mm)', cantidad: 5 },
@@ -118,7 +118,7 @@ export const PEDIDOS_INICIALES = [
     id: 'ped-3',
     codigo: 'BS-2026-089',
     fecha: '08 Nov 2026',
-    estado: 'Recibido',
+    estado: 'Confirmado',
     proveedor: 'CNC Tooling Precision',
     items: [
       { sku: 'SKU-910', nombre: 'Inserto de Carburo APMT1135', cantidad: 50 }

@@ -12,12 +12,14 @@ import { COLORS } from '../constants/colors';
 import Header from '../components/Header';
 import ModalNuevoPedido from '../components/ModalNuevoPedido';
 import { useApp } from '../context/AppContext';
+import { normalizarEstadoPedido } from '../domain/businessRules';
 
 export default function OrdersScreen({ navigation }) {
-  const { empresaSeleccionada, pedidos, recibirPedido } = useApp();
+  const { empresaSeleccionada, pedidos, recibirPedido, cancelarPedido } = useApp();
   const [modalVisible, setModalVisible] = useState(false);
+  const [filtro, setFiltro] = useState('En proceso');
 
-  const ordenesEnTransito = pedidos.filter((p) => p.estado === 'En Tránsito');
+  const ordenesEnTransito = pedidos.filter((p) => normalizarEstadoPedido(p.estado) === 'En proceso');
   const skusUnicos = new Set();
   let volumenTotal = 0;
 
@@ -89,8 +91,18 @@ export default function OrdersScreen({ navigation }) {
 
         <Text style={styles.sectionTitle}>ÓRDENES EN PROCESO Y RECIBIDAS:</Text>
 
-        {pedidos.map((pedido) => {
-          const esTransito = pedido.estado === 'En Tránsito';
+        <View style={styles.filters}>
+          {['En proceso', 'Cancelado', 'Confirmado'].map((status) => (
+            <TouchableOpacity key={status} onPress={() => setFiltro(status)} style={[styles.filter, filtro === status && styles.filterSelected]}>
+              <Text style={[styles.filterText, filtro === status && styles.filterTextSelected]}>
+                {status === 'Cancelado' ? 'Cancelados' : status === 'Confirmado' ? 'Confirmados' : status}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+        {pedidos.filter((item) => normalizarEstadoPedido(item.estado) === filtro).map((pedido) => {
+          const esTransito = normalizarEstadoPedido(pedido.estado) === 'En proceso';
+          const estadoColor = esTransito ? COLORS.warning : normalizarEstadoPedido(pedido.estado) === 'Cancelado' ? COLORS.danger : '#2E7D32';
           return (
             <View key={pedido.id} style={styles.orderCardContainer}>
               <View style={styles.orderCardHeader}>
@@ -101,16 +113,16 @@ export default function OrdersScreen({ navigation }) {
                 <View
                   style={[
                     styles.statusBadge,
-                    { backgroundColor: esTransito ? '#FEF3C7' : '#E8F5E9' },
+                    { backgroundColor: esTransito ? '#FEF3C7' : normalizarEstadoPedido(pedido.estado) === 'Cancelado' ? '#FEF2F2' : '#E8F5E9' },
                   ]}
                 >
                   <Text
                     style={[
                       styles.statusBadgeText,
-                      { color: esTransito ? COLORS.warning : '#2E7D32' },
+                      { color: estadoColor },
                     ]}
                   >
-                    {pedido.estado.toUpperCase()}
+                    {normalizarEstadoPedido(pedido.estado).toUpperCase()}
                   </Text>
                 </View>
               </View>
@@ -130,17 +142,22 @@ export default function OrdersScreen({ navigation }) {
 
               {/* Acción si está en tránsito */}
               {esTransito && (
-                <TouchableOpacity
-                  style={styles.btnRecibir}
-                  onPress={() => handleRecibir(pedido)}
-                  activeOpacity={0.8}
-                >
-                  <Text style={styles.btnRecibirText}>✓ Marcar como Recibido e Ingresar a Stock</Text>
-                </TouchableOpacity>
+                <View style={styles.actions}>
+                  <TouchableOpacity style={styles.btnRecibir} onPress={() => handleRecibir(pedido)} activeOpacity={0.8}>
+                    <Text style={styles.btnRecibirText}>✓ Confirmar recepción e ingresar a stock</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={styles.btnCancelar} onPress={() => Alert.alert('Cancelar pedido', `¿Cancelar ${pedido.codigo}?`, [
+                    { text: 'Conservar', style: 'cancel' },
+                    { text: 'Cancelar pedido', style: 'destructive', onPress: () => cancelarPedido(pedido.id) },
+                  ])}>
+                    <Text style={styles.btnCancelarText}>Cancelar pedido</Text>
+                  </TouchableOpacity>
+                </View>
               )}
             </View>
           );
         })}
+        {!pedidos.some((item) => normalizarEstadoPedido(item.estado) === filtro) && <Text style={styles.empty}>No hay pedidos en esta categoría.</Text>}
 
         {/* Botón para regresar al inicio */}
         <TouchableOpacity
@@ -330,6 +347,15 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: 'bold',
   },
+  filters: { flexDirection: 'row', gap: 6, marginBottom: 10 },
+  filter: { flex: 1, paddingVertical: 9, alignItems: 'center', borderRadius: 8, backgroundColor: '#E2E8F0' },
+  filterSelected: { backgroundColor: COLORS.primary },
+  filterText: { color: '#475569', fontWeight: '700', fontSize: 10 },
+  filterTextSelected: { color: '#FFFFFF' },
+  actions: { gap: 7 },
+  btnCancelar: { backgroundColor: '#FEF2F2', borderWidth: 1, borderColor: '#FECACA', padding: 9, borderRadius: 6, alignItems: 'center', marginTop: 6 },
+  btnCancelarText: { color: COLORS.danger, fontWeight: '700', fontSize: 11 },
+  empty: { backgroundColor: '#FFFFFF', color: COLORS.textSecondary, padding: 14, borderRadius: 8 },
   bottomNavButton: {
     backgroundColor: '#E0E7FF',
     paddingVertical: 12,

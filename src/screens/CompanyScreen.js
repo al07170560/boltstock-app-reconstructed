@@ -13,7 +13,7 @@ import Header from '../components/Header';
 import { useApp } from '../context/AppContext';
 
 export default function CompanyScreen({ navigation }) {
-  const { empresas, empresaSeleccionada, seleccionarEmpresa, restablecerDatosFabrica, cerrarSesion } = useApp();
+  const { empresas, empresaSeleccionada, seleccionarEmpresa, restablecerDatosFabrica, cerrarSesion, usuarioActual } = useApp();
   const [empresaTemp, setEmpresaTemp] = useState(empresaSeleccionada);
 
   const handleConfirmar = () => {
@@ -39,7 +39,7 @@ export default function CompanyScreen({ navigation }) {
   const handleRestablecer = () => {
     Alert.alert(
       'Restablecer Inventario',
-      '¿Deseas borrar los datos locales guardados y restaurar el stock, mermas y pedidos a los valores iniciales de fábrica?',
+      '¿Deseas borrar las cuentas, PIN, costos, registros de mantenimiento y datos locales, y restaurar el stock y pedidos iniciales? Esta acción no se puede deshacer.',
       [
         { text: 'Cancelar', style: 'cancel' },
         {
@@ -111,17 +111,19 @@ export default function CompanyScreen({ navigation }) {
           onPress={() => navigation?.navigate('Supervisor')}
           activeOpacity={0.75}
         >
-          <Text style={styles.securityButtonText}>🛡️ Cambiar Contraseña / PIN (Acceso Admin)</Text>
+          <Text style={styles.securityButtonText}>🛡️ Cambiar credenciales del dueño</Text>
         </TouchableOpacity>
 
         {/* Botón de restablecer datos locales */}
-        <TouchableOpacity
-          style={styles.resetButton}
-          onPress={handleRestablecer}
-          activeOpacity={0.7}
-        >
-          <Text style={styles.resetButtonText}>🔄 Restablecer Inventario de Fábrica</Text>
-        </TouchableOpacity>
+        {usuarioActual?.rol === 'owner' && (
+          <TouchableOpacity
+            style={styles.resetButton}
+            onPress={handleRestablecer}
+            activeOpacity={0.7}
+          >
+            <Text style={styles.resetButtonText}>🔄 Restablecer Inventario de Fábrica</Text>
+          </TouchableOpacity>
+        )}
 
         {/* Botón de bloqueo de terminal / logout */}
         <TouchableOpacity

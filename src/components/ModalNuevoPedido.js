@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Modal,
   StyleSheet,
@@ -11,9 +11,10 @@ import {
 } from 'react-native';
 import { COLORS } from '../constants/colors';
 import { useApp } from '../context/AppContext';
+import { PROVEEDORES_POR_TAMANO } from '../domain/businessRules';
 
 export default function ModalNuevoPedido({ visible, onClose }) {
-  const { maquinas, crearPedido } = useApp();
+  const { maquinas, crearPedido, clasificarPieza } = useApp();
 
   // Lista aplanada de todos los repuestos registrados en todas las máquinas
   const catalogoPiezas = useMemo(() => {
@@ -33,7 +34,7 @@ export default function ModalNuevoPedido({ visible, onClose }) {
 
   const [codigoIngresado, setCodigoIngresado] = useState(catalogoPiezas[0]?.sku || 'SKU-7742');
   const [cantidad, setCantidad] = useState(10);
-  const [proveedor, setProveedor] = useState('Distribuidora Industrial Global');
+  const [tamano, setTamano] = useState('');
 
   // Buscar automáticamente la pieza en cuanto se escribe o selecciona el código
   const piezaDetectada = useMemo(() => {
@@ -42,6 +43,15 @@ export default function ModalNuevoPedido({ visible, onClose }) {
       (p) => p.sku.trim().toUpperCase() === codigoIngresado.trim().toUpperCase()
     );
   }, [codigoIngresado, catalogoPiezas]);
+
+  useEffect(() => {
+    setTamano(piezaDetectada?.tamano || '');
+  }, [piezaDetectada?.id, piezaDetectada?.tamano]);
+
+  const seleccionarTamano = (value) => {
+    setTamano(value);
+    if (piezaDetectada) clasificarPieza(piezaDetectada.maquinaId, piezaDetectada.id, value);
+  };
 
   const handleCrear = () => {
     if (!codigoIngresado.trim()) {
@@ -53,16 +63,24 @@ export default function ModalNuevoPedido({ visible, onClose }) {
       Alert.alert('Error', 'La cantidad a ordenar debe ser mayor a 0');
       return;
     }
+    if (!tamano) {
+      Alert.alert('Selecciona el tamaño', 'Clasifica la pieza como pequeña, mediana o grande para asignar el proveedor correspondiente.');
+      return;
+    }
 
     const skuFinal = codigoIngresado.trim().toUpperCase();
     const nombreFinal = piezaDetectada ? piezaDetectada.nombre : `Pieza Industrial (${skuFinal})`;
 
-    crearPedido({
-      proveedor: proveedor.trim() || 'Proveedor Directo',
+    const creado = crearPedido({
+      tamano,
       sku: skuFinal,
       nombre: nombreFinal,
       cantidad,
     });
+    if (!creado) {
+      Alert.alert('No se pudo crear el pedido', 'Verifica el tamaño de la pieza, el SKU y la cantidad.');
+      return;
+    }
 
     Alert.alert(
       'Orden Creada',
@@ -122,7 +140,8 @@ export default function ModalNuevoPedido({ visible, onClose }) {
                   <View style={{ flex: 1 }}>
                     <Text style={styles.detectedTitle}>{piezaDetectada.nombre}</Text>
                     <Text style={styles.detectedSub}>
-                      Máquina: {piezaDetectada.maquinaTag} | Stock actual: {piezaDetectada.stock} {piezaDetectada.unidad}
+                      Máquina: {piezaDetectada.maquinaTag} | Stock: {piezaDetectada.stock} {piezaDetectada.unidad}
+                      {'\n'}Tamaño: {piezaDetectada.tamano || 'pendiente de clasificar'}
                     </Text>
                   </View>
                 </View>
@@ -153,15 +172,25 @@ export default function ModalNuevoPedido({ visible, onClose }) {
               </TouchableOpacity>
             </View>
 
-            {/* 4. Proveedor */}
-            <Text style={styles.label}>PROVEEDOR INDUSTRIAL:</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="Nombre de la distribuidora o fabricante"
-              placeholderTextColor="#94A3B8"
-              value={proveedor}
-              onChangeText={setProveedor}
-            />
+            <Text style={styles.label}>TAMAÑO Y PROVEEDOR</Text>
+            <View style={styles.sizeRow}>
+              {[
+                ['pequena', 'Pequeña'],
+                ['mediana', 'Mediana'],
+                ['grande', 'Grande'],
+              ].map(([value, label]) => (
+                <TouchableOpacity
+                  key={value}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: tamano === value }}
+                  onPress={() => seleccionarTamano(value)}
+                  style={[styles.sizeButton, tamano === value && styles.sizeButtonSelected]}
+                >
+                  <Text style={[styles.sizeText, tamano === value && styles.sizeTextSelected]}>{label}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            {tamano ? <Text style={styles.providerHint}>Proveedor asignado: {PROVEEDORES_POR_TAMANO[tamano]}</Text> : null}
 
             {/* Botón Guardar */}
             <TouchableOpacity style={styles.submitBtn} onPress={handleCrear}>
@@ -333,6 +362,12 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
     backgroundColor: '#F8FAFC',
   },
+  sizeRow: { flexDirection: 'row', gap: 7 },
+  sizeButton: { flex: 1, borderWidth: 1, borderColor: COLORS.border, borderRadius: 8, paddingVertical: 10, alignItems: 'center', backgroundColor: '#F8FAFC' },
+  sizeButtonSelected: { borderColor: COLORS.primary, backgroundColor: '#EEF2FF' },
+  sizeText: { color: COLORS.textSecondary, fontSize: 11, fontWeight: '700' },
+  sizeTextSelected: { color: COLORS.primary },
+  providerHint: { color: COLORS.primary, fontSize: 11, fontWeight: '700', marginTop: 6 },
   submitBtn: {
     backgroundColor: COLORS.primary,
     paddingVertical: 14,

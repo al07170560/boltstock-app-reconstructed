@@ -14,7 +14,7 @@ import { COLORS } from '../constants/colors';
 import { useApp } from '../context/AppContext';
 
 export default function SupervisorScreen({ navigation }) {
-  const { adminCreds, validarCredencialesAdmin, estaAutenticado } = useApp();
+  const { validarCredencialesAdmin, estaAutenticado } = useApp();
   const [usuario, setUsuario] = useState('');
   const [clave, setClave] = useState('');
   const [claveVisible, setClaveVisible] = useState(false);
@@ -77,7 +77,7 @@ export default function SupervisorScreen({ navigation }) {
         >
           <Text style={styles.backBtnText}>← Regresar</Text>
         </TouchableOpacity>
-        <Text style={styles.topTitle}>Acceso de Supervisor</Text>
+        <Text style={styles.topTitle}>Verificación del dueño</Text>
         <View style={{ width: 80 }} />
       </View>
 
@@ -88,9 +88,9 @@ export default function SupervisorScreen({ navigation }) {
           <View style={styles.shieldCircle}>
             <Text style={styles.shieldEmoji}>🛡️</Text>
           </View>
-          <Text style={styles.heroTitle}>Autenticación de Administrador</Text>
+          <Text style={styles.heroTitle}>Acceso de propietario</Text>
           <Text style={styles.heroSub}>
-            Este acceso está restringido al personal de supervisión. Ingresa tus credenciales para acceder al panel de seguridad.
+            Confirma las credenciales del dueño para cambiar el acceso de la cuenta.
           </Text>
         </View>
 
@@ -119,7 +119,7 @@ export default function SupervisorScreen({ navigation }) {
             <Text style={styles.inputIcon}>🔑</Text>
             <TextInput
               style={[styles.textInput, { flex: 1 }]}
-              placeholder="Contraseña de supervisor"
+              placeholder="Contraseña del dueño"
               placeholderTextColor="#94A3B8"
               value={clave}
               onChangeText={(t) => { setClave(t); setError(''); }}
@@ -140,22 +140,13 @@ export default function SupervisorScreen({ navigation }) {
             </View>
           ) : null}
 
-          {/* Info de credenciales predeterminadas */}
-          <View style={styles.defaultInfoBox}>
-            <Text style={styles.defaultInfoTitle}>💡 Credenciales predeterminadas de fábrica:</Text>
-            <Text style={styles.defaultInfoText}>
-              Usuario: <Text style={styles.defaultInfoCode}>{adminCreds.usuario}</Text>{'   '}
-              Contraseña: <Text style={styles.defaultInfoCode}>{adminCreds.clave}</Text>
-            </Text>
-          </View>
-
           {/* Botón de acceso */}
           <TouchableOpacity
             style={styles.btnAccess}
             onPress={handleValidar}
             activeOpacity={0.85}
           >
-            <Text style={styles.btnAccessText}>Validar y Acceder al Panel →</Text>
+            <Text style={styles.btnAccessText}>Validar credenciales →</Text>
           </TouchableOpacity>
         </View>
 
@@ -252,18 +243,6 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
   errorText: { fontSize: 12, fontWeight: 'bold', color: '#DC2626' },
-  defaultInfoBox: {
-    backgroundColor: '#F0F9FF',
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#BAE6FD',
-    padding: 12,
-    marginTop: 16,
-    marginBottom: 4,
-  },
-  defaultInfoTitle: { fontSize: 11, fontWeight: 'bold', color: '#0369A1', marginBottom: 4 },
-  defaultInfoText: { fontSize: 12, color: '#0C4A6E' },
-  defaultInfoCode: { fontWeight: 'bold', fontFamily: 'monospace' },
   btnAccess: {
     backgroundColor: COLORS.primary,
     paddingVertical: 14,

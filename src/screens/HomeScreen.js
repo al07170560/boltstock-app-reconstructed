@@ -12,7 +12,7 @@ import Header from '../components/Header';
 import { useApp } from '../context/AppContext';
 
 export default function HomeScreen({ navigation }) {
-  const { empresaSeleccionada, metricas } = useApp();
+  const { empresaSeleccionada, metricas, usuarioActual } = useApp();
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
@@ -113,6 +113,24 @@ export default function HomeScreen({ navigation }) {
             ⚙ Cambiar Planta Industrial: {empresaSeleccionada?.nombre}
           </Text>
         </TouchableOpacity>
+        <TouchableOpacity style={styles.bottomNavButton} onPress={() => navigation.navigate('Mantenimiento')}>
+          <Text style={styles.bottomNavButtonText}>Registrar mantenimiento / retiro</Text>
+        </TouchableOpacity>
+        {usuarioActual?.rol === 'owner' && (
+          <TouchableOpacity style={styles.bottomNavButton} onPress={() => navigation.navigate('Equipo')}>
+            <Text style={styles.bottomNavButtonText}>Administrar equipo y accesos</Text>
+          </TouchableOpacity>
+        )}
+        {usuarioActual?.rol === 'owner' && (
+          <TouchableOpacity style={styles.bottomNavButton} onPress={() => navigation.navigate('Supervisor')}>
+            <Text style={styles.bottomNavButtonText}>Cambiar credenciales del dueño</Text>
+          </TouchableOpacity>
+        )}
+        {['owner', 'manager'].includes(usuarioActual?.rol) && (
+          <TouchableOpacity style={styles.bottomNavButton} onPress={() => navigation.navigate('AnaliticaProduccion')}>
+            <Text style={styles.bottomNavButtonText}>Costos y producción (supervisión)</Text>
+          </TouchableOpacity>
+        )}
       </ScrollView>
     </SafeAreaView>
   );

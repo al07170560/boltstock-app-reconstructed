@@ -11,20 +11,14 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { COLORS } from '../constants/colors';
 import { useApp } from '../context/AppContext';
+import { normalizarEstadoPedido } from '../domain/businessRules';
 import ModalNuevoPedido from '../components/ModalNuevoPedido';
-import ModalRegistroMerma from '../components/ModalRegistroMerma';
 
 const TABS = [
   { id: 'Inicio', label: 'Inicio', icon: '⌂' },
   { id: 'Inventario', label: 'Inventario', icon: '▤' },
   { id: 'Pedidos', label: 'Pedidos', icon: '▣' },
 ];
-
-const LOSS_LABELS = {
-  rotas: 'Piezas Rotas / Dañadas',
-  fueraDeMedida: 'Fuera de Medida / Tolerancia',
-  incompletas: 'Llegaron Incompletas / Faltantes',
-};
 
 function ActionButton({ label, onPress, variant = 'secondary', disabled = false, compact = false }) {
   return (
@@ -72,20 +66,19 @@ export default function RecoveredScreensScreen({ navigation }) {
   const {
     empresaSeleccionada,
     maquinas,
-    modificarStock,
-    piezasPerdidas,
     pedidos,
+    mantenimientos,
+    usuarioActual,
     recibirPedido,
+    cancelarPedido,
     cerrarSesion,
     metricas,
   } = useApp();
 
   const [activeTab, setActiveTab] = useState('Inicio');
   const [inventoryMode, setInventoryMode] = useState('stock');
+  const [orderFilter, setOrderFilter] = useState('En proceso');
   const [selectedMachineId, setSelectedMachineId] = useState(null);
-  const [expandedLoss, setExpandedLoss] = useState(null);
-  const [reportVisible, setReportVisible] = useState(false);
-  const [reportTarget, setReportTarget] = useState(null);
   const [orderVisible, setOrderVisible] = useState(false);
 
   const selectedMachine = maquinas.find((machine) => machine.id === selectedMachineId)
@@ -111,21 +104,11 @@ export default function RecoveredScreensScreen({ navigation }) {
     [maquinas]
   );
 
-  const totalLosses = Object.values(piezasPerdidas).reduce(
-    (total, category) => total + category.detalle.reduce((sum, item) => sum + item.cantidad, 0),
-    0
-  );
-
   const pageTitle = activeTab === 'Inventario'
     ? 'Inventario'
     : activeTab === 'Pedidos'
       ? 'Pedidos y Despacho'
       : 'Inicio';
-
-  const openReport = (piece = null, machineId = null) => {
-    setReportTarget({ piece, machineId });
-    setReportVisible(true);
-  };
 
   const confirmReceipt = (order) => {
     Alert.alert(
@@ -178,7 +161,7 @@ export default function RecoveredScreensScreen({ navigation }) {
         </Text>
       </TouchableOpacity>
 
-      <SectionHeading>RESUMEN DE OPERACIÓN Y MERMA</SectionHeading>
+      <SectionHeading>RESUMEN DE OPERACIÓN</SectionHeading>
       <View style={styles.summaryRow}>
         <MetricCard
           label="STOCK TOTAL"
@@ -186,15 +169,9 @@ export default function RecoveredScreensScreen({ navigation }) {
           detail="unidades"
         />
         <MetricCard
-          label="MERMA REGISTRADA"
-          value={totalLosses}
-          detail="unidades"
-          accent={COLORS.danger}
-        />
-        <MetricCard
           label="PEDIDOS ACTIVOS"
           value={metricas.ordenesEnTransito}
-          detail="en tránsito"
+          detail="en proceso"
         />
       </View>
 
@@ -245,10 +222,16 @@ export default function RecoveredScreensScreen({ navigation }) {
       </View>
 
       <View style={styles.homeActions}>
-        <ActionButton
-          label="Mi cuenta y PIN"
-          onPress={() => navigation.navigate('Supervisor')}
-        />
+        <ActionButton label="Registrar mantenimiento" onPress={() => navigation.navigate('Mantenimiento')} />
+        {usuarioActual?.rol === 'owner' && (
+          <ActionButton label="Administrar equipo" onPress={() => navigation.navigate('Equipo')} variant="tint" />
+        )}
+        {usuarioActual?.rol === 'owner' && (
+          <ActionButton label="Credenciales del dueño" onPress={() => navigation.navigate('Supervisor')} variant="tint" />
+        )}
+        {['owner', 'manager'].includes(usuarioActual?.rol) && (
+          <ActionButton label="Costos y producción" onPress={() => navigation.navigate('AnaliticaProduccion')} variant="tint" />
+        )}
         <ActionButton
           label="Cambiar planta industrial"
           onPress={() => navigation.navigate('AppTabs', { screen: 'Empresa' })}
@@ -273,15 +256,12 @@ export default function RecoveredScreensScreen({ navigation }) {
         </TouchableOpacity>
         <TouchableOpacity
           accessibilityRole="button"
-          accessibilityState={{ selected: inventoryMode === 'losses' }}
-          onPress={() => {
-            setInventoryMode('losses');
-            setExpandedLoss(null);
-          }}
-          style={[styles.segment, inventoryMode === 'losses' && styles.segmentSelected]}
+          accessibilityState={{ selected: inventoryMode === 'maintenance' }}
+          onPress={() => setInventoryMode('maintenance')}
+          style={[styles.segment, inventoryMode === 'maintenance' && styles.segmentSelected]}
         >
-          <Text style={[styles.segmentText, inventoryMode === 'losses' && styles.segmentTextSelected]}>
-            Piezas Perdidas ({totalLosses} Uds)
+          <Text style={[styles.segmentText, inventoryMode === 'maintenance' && styles.segmentTextSelected]}>
+            Mantenimiento ({mantenimientos.length})
           </Text>
         </TouchableOpacity>
       </View>
@@ -329,12 +309,7 @@ export default function RecoveredScreensScreen({ navigation }) {
             </View>
           )}
 
-          <SectionHeading
-            action="+ Reportar bajas"
-            onAction={() => openReport(null, selectedMachine?.id)}
-          >
-            REPUESTOS Y NIVELES DE STOCK
-          </SectionHeading>
+          <SectionHeading>REPUESTOS Y NIVELES DE STOCK</SectionHeading>
 
           {selectedMachine?.piezas.map((piece) => {
             const isCritical = piece.stock <= piece.stockMinimo;
@@ -351,86 +326,29 @@ export default function RecoveredScreensScreen({ navigation }) {
                   Stock: <Text style={styles.partStockValue}>{piece.stock} {piece.unidad}</Text>
                   <Text style={styles.partMinimum}>  ·  Mínimo: {piece.stockMinimo}</Text>
                 </Text>
-                <View style={styles.partActions}>
-                  <ActionButton
-                    compact
-                    label="−1 Consumo"
-                    disabled={piece.stock <= 0}
-                    onPress={() => modificarStock(selectedMachine.id, piece.id, -1)}
-                  />
-                  <ActionButton
-                    compact
-                    label="+1 Ingreso"
-                    onPress={() => modificarStock(selectedMachine.id, piece.id, 1)}
-                    variant="tint"
-                  />
-                  <ActionButton
-                    compact
-                    label="Merma"
-                    onPress={() => openReport(piece, selectedMachine.id)}
-                    variant="dangerTint"
-                  />
-                </View>
               </View>
             );
           })}
         </>
       ) : (
         <>
-          <View style={styles.moduleCardDark}>
-            <Text style={styles.lossEyebrow}>CONTROL DE MERMA SEMANAL</Text>
-            <Text style={styles.moduleTitleLight}>Registro de Bajas</Text>
-            <Text style={styles.lossTotal}>{totalLosses} UDS TOTALES</Text>
+          <View style={styles.whiteCard}>
+            <Text style={styles.cardEyebrow}>RETIROS Y CAMBIOS DE PIEZAS</Text>
+            <Text style={styles.mutedBody}>Los retiros de inventario se documentan al registrar un mantenimiento, junto con tiempo detenido y piezas de producción perdidas.</Text>
           </View>
           <ActionButton
-            label="+ Reportar Nueva Pieza de Baja / Rota"
-            onPress={() => openReport()}
-            variant="danger"
+            label="+ Registrar mantenimiento"
+            onPress={() => navigation.navigate('Mantenimiento')}
+            variant="primary"
           />
-          <SectionHeading>SELECCIONE CATEGORÍA DE BAJAS</SectionHeading>
-          {Object.entries(piezasPerdidas).map(([key, category]) => {
-            const quantity = category.detalle.reduce((sum, item) => sum + item.cantidad, 0);
-            const isExpanded = expandedLoss === key;
-            return (
-              <View key={key} style={styles.lossCard}>
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  accessibilityState={{ expanded: isExpanded }}
-                  onPress={() => setExpandedLoss(isExpanded ? null : key)}
-                  style={styles.lossCardHeader}
-                >
-                  <View style={styles.flexOne}>
-                    <Text style={styles.lossTitle}>{category.titulo || LOSS_LABELS[key] || key}</Text>
-                    <Text style={styles.lossDescription}>{category.descripcion}</Text>
-                  </View>
-                  <Text style={styles.lossQuantity}>{quantity} UDS</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  onPress={() => setExpandedLoss(isExpanded ? null : key)}
-                >
-                  <Text style={styles.lossDetailsLink}>
-                    {isExpanded ? 'Ocultar registros' : `Ver detalle (${category.detalle.length} registros)`} →
-                  </Text>
-                </TouchableOpacity>
-                {isExpanded && category.detalle.map((item) => (
-                  <View key={item.id} style={styles.lossItem}>
-                    <View style={styles.flexOne}>
-                      <Text style={styles.lossItemName}>{item.nombre}</Text>
-                      <Text style={styles.lossItemMeta}>{item.sku} · {item.fecha}</Text>
-                      <Text style={styles.lossItemMeta}>{item.causa}</Text>
-                    </View>
-                    <Text style={styles.lossItemQuantity}>{item.cantidad}</Text>
-                  </View>
-                ))}
-              </View>
-            );
-          })}
-          <ActionButton
-            label="← Regresar al Inventario"
-            onPress={() => setInventoryMode('stock')}
-            variant="tint"
-          />
+          {mantenimientos.map((record) => (
+            <View key={record.id} style={styles.orderCard}>
+              <Text style={styles.orderCode}>{record.maquinaTag} · {record.causa}</Text>
+              <Text style={styles.orderSupplier}>{new Date(record.fecha).toLocaleDateString('es-MX')} · {record.horasDetenidas} h detenido</Text>
+              <Text style={styles.orderSupplier}>{record.pieza ? `${record.cantidadReemplazada} × ${record.pieza}` : 'Sin retiro de piezas'} · {record.piezasPerdidas} piezas de producción perdidas</Text>
+            </View>
+          ))}
+          {mantenimientos.length === 0 && <Text style={styles.mutedBody}>Sin registros de mantenimiento.</Text>}
         </>
       )}
     </>
@@ -443,7 +361,7 @@ export default function RecoveredScreensScreen({ navigation }) {
         <View style={styles.ordersHeroRow}>
           <Text style={styles.ordersHeroTitle}>Órdenes de Taller</Text>
           <Text style={styles.orderHeroCode}>
-            {pedidos.find((order) => order.estado === 'En Tránsito')?.codigo || 'SIN PENDIENTES'}
+            {pedidos.find((order) => normalizarEstadoPedido(order.estado) === 'En proceso')?.codigo || 'SIN PENDIENTES'}
           </Text>
         </View>
       </View>
@@ -459,9 +377,24 @@ export default function RecoveredScreensScreen({ navigation }) {
         <MetricCard label="VOLUMEN TOTAL" value={orderSummary.units} detail="unidades" />
       </View>
 
-      <SectionHeading>ÓRDENES EN PROCESO Y RECIBIDAS</SectionHeading>
-      {pedidos.map((order) => {
-        const inTransit = order.estado === 'En Tránsito';
+      <View style={styles.orderFilters}>
+        {['En proceso', 'Cancelado', 'Confirmado'].map((status) => (
+          <TouchableOpacity
+            key={status}
+            accessibilityRole="button"
+            accessibilityState={{ selected: orderFilter === status }}
+            onPress={() => setOrderFilter(status)}
+            style={[styles.orderFilter, orderFilter === status && styles.orderFilterSelected]}
+          >
+            <Text style={[styles.orderFilterText, orderFilter === status && styles.orderFilterTextSelected]}>
+              {status === 'Cancelado' ? 'Cancelados' : status === 'Confirmado' ? 'Confirmados' : status}
+            </Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+      {pedidos.filter((order) => normalizarEstadoPedido(order.estado) === orderFilter).map((order) => {
+        const status = normalizarEstadoPedido(order.estado);
+        const inProgress = status === 'En proceso';
         return (
           <View key={order.id} style={styles.orderCard}>
             <View style={styles.orderCardHeader}>
@@ -469,8 +402,11 @@ export default function RecoveredScreensScreen({ navigation }) {
                 <Text style={styles.orderCode}>{order.codigo}</Text>
                 <Text style={styles.orderSupplier}>Proveedor: {order.proveedor}</Text>
               </View>
-              <Text style={[styles.orderStatus, inTransit ? styles.orderStatusTransit : styles.orderStatusReceived]}>
-                {inTransit ? 'EN TRÁNSITO' : 'RECIBIDO'}
+              <Text style={[
+                styles.orderStatus,
+                inProgress ? styles.orderStatusTransit : status === 'Cancelado' ? styles.orderStatusCancelled : styles.orderStatusReceived,
+              ]}>
+                {status.toUpperCase()}
               </Text>
             </View>
             {order.items.map((item, index) => (
@@ -484,16 +420,21 @@ export default function RecoveredScreensScreen({ navigation }) {
                 </Text>
               </View>
             ))}
-            {inTransit && (
-              <ActionButton
-                label="✓ Marcar como Recibido e Ingresar a Stock"
-                onPress={() => confirmReceipt(order)}
-                variant="successTint"
-              />
+            {inProgress && (
+              <View style={styles.orderActions}>
+                <ActionButton label="✓ Confirmar recepción e ingresar a stock" onPress={() => confirmReceipt(order)} variant="successTint" />
+                <ActionButton label="Cancelar pedido" onPress={() => Alert.alert('Cancelar pedido', `¿Cancelar ${order.codigo}?`, [
+                  { text: 'Conservar', style: 'cancel' },
+                  { text: 'Cancelar pedido', style: 'destructive', onPress: () => cancelarPedido(order.id) },
+                ])} variant="dangerTint" />
+              </View>
             )}
           </View>
         );
       })}
+      {!pedidos.some((order) => normalizarEstadoPedido(order.estado) === orderFilter) && (
+        <Text style={styles.mutedBody}>No hay pedidos en esta categoría.</Text>
+      )}
     </>
   );
 
@@ -563,12 +504,6 @@ export default function RecoveredScreensScreen({ navigation }) {
         })}
       </View>
 
-      <ModalRegistroMerma
-        visible={reportVisible}
-        onClose={() => setReportVisible(false)}
-        preselectedPiece={reportTarget?.piece || null}
-        preselectedMachineId={reportTarget?.machineId || null}
-      />
       <ModalNuevoPedido visible={orderVisible} onClose={() => setOrderVisible(false)} />
     </SafeAreaView>
   );

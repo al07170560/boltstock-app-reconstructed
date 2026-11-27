@@ -12,7 +12,7 @@ Las versiones directas están en `package.json` y `package-lock.json`: Expo 58, 
 
 ## Qué contiene
 
-- `src/screens/RecoveredScreensScreen.js`: pantalla integrada de inicio, inventario/mermas y pedidos basada en las referencias visuales y conectada al contexto de datos recuperado. Las rutas/pantallas de respaldo siguen disponibles en el proyecto; la nueva pantalla es la entrada principal tras el PIN.
+- `src/screens/RecoveredScreensScreen.js`: interfaz integrada de inicio, inventario, mantenimiento y pedidos, conectada al contexto recuperado. Es la entrada principal después del acceso por rol; `src/screens/TeamManagementScreen.js` administra las cuentas del personal y `src/screens/ProductionAnalyticsScreen.js` concentra los reportes financieros.
 - `App.js`, `src/`, `assets/` y los manifiestos Gradle: copia del código Expo encontrado en `CODIGO COPIA SEGURIDAD/proyecto-expo-actualizado`; el código no se obtuvo por decompilación del bundle.
 - `android/`: scaffold nativo generado que conserva Gradle Wrapper, manifiestos y fuentes Kotlin. Se excluyeron cachés, salidas de compilación, `local.properties` y el bundle generado anterior.
 - `evidence/apk-extracted/assets/`: los cuatro archivos bajo `assets/` extraídos directamente del APK, incluido el bundle Hermes original.
@@ -23,7 +23,22 @@ Las versiones directas están en `package.json` y `package-lock.json`: Expo 58, 
 
 El código de respaldo describe acceso por PIN/supervisor, inicio, inventario de maquinaria y stock, mermas/piezas perdidas, pedidos y empresa. El bundle de la APK contiene textos y claves de almacenamiento que corroboran partes de ese dominio y también señala estado adicional; véase el informe de evidencia antes de asumir que el scaffold reproduce la release.
 
-La pantalla nueva reutiliza `AppContext`, los formularios existentes para órdenes/mermas y las cifras/entidades del código fuente disponible. Las capturas en `Pantallas Boltstock/Actividad 4` se tomaron como guía de maquetación; los contadores fijos de esas maquetas no se presentan como telemetría de la APK. Los datos se muestran desde el estado local recuperado. La similitud es visual y funcional aproximada, no una comparación píxel a píxel contra la APK ejecutándose.
+La pantalla nueva reutiliza `AppContext`, el formulario existente de pedidos y los datos del código fuente disponible. Las capturas en `Pantallas Boltstock/Actividad 4` se tomaron como guía de maquetación; los contadores fijos de esas maquetas no se presentan como telemetría de la APK. Los datos se muestran desde el estado local recuperado. La similitud es visual y funcional aproximada, no una comparación píxel a píxel contra la APK ejecutándose.
+
+## Accesos por rol y costos
+
+- **Trabajador:** entra con el nombre y PIN individual que creó el dueño; comparte las pantallas de operación, consulta el inventario y puede registrar mantenimientos. No ve costos, tasas ni análisis monetario.
+- **Gerente:** entra con usuario y contraseña creados por el dueño; usa las mismas pantallas y además puede consultar/configurar costos de producción y refacciones.
+- **Dueño:** entra con usuario y contraseña y puede crear/eliminar cuentas de trabajadores y gerentes, además de gestionar los costos y reportes.
+- **Primer inicio:** antes de permitir accesos de trabajadores o gerentes, la app solicita crear la primera cuenta del dueño con nombre, usuario y contraseña propia (mínimo 8 caracteres). No hay usuario, contraseña ni PIN predeterminados en el código. Las instalaciones anteriores conservan sus credenciales guardadas si existían.
+- **Equipo local:** los trabajadores usan PIN de 4–6 dígitos; los gerentes usan contraseña de al menos 8 caracteres. La app guarda actualmente estas credenciales en AsyncStorage local. Es un prototipo local-first: no existe servidor de autenticación, sincronización entre dispositivos, hashing/almacenamiento seguro de credenciales, recuperación de cuenta ni control de intentos centralizado. No uses contraseñas reales ni despliegues esto como autenticación de producción.
+- **Inventario y mantenimiento:** se quitaron las acciones por pieza de consumo, ingreso y merma. Para retirar refacciones se registra un mantenimiento; las piezas reemplazadas descuentan stock y el registro guarda máquina, cantidad, motivo, horas detenidas y piezas de producción perdidas.
+- **Costos de producción:** dueño/gerente configura costo por hora detenida de cada máquina y costo unitario de cada refacción. El reporte calcula costo de producción detenida y refacciones con esas tarifas; no se asigna moneda ni se inventan precios. Los importes se expresan como unidades monetarias locales y las tarifas faltantes se señalan como no configuradas. El total combina solo rubros calculables y puede ser parcial mientras falten tasas.
+- **Proveedores y pedidos:** las piezas se clasifican explícitamente como pequeñas, medianas o grandes al crear su primer pedido; la clasificación queda guardada en el catálogo y asigna uno de tres proveedores por tamaño. Los filtros son En proceso, Cancelados y Confirmados; se puede cancelar un pedido en proceso y confirmar la recepción para ingresar stock. Estados anteriores se normalizan al abrir el proyecto.
+
+Las cuentas, PIN de empleados, tasas y registros persisten solo en este dispositivo y se borran con “Restablecer Inventario de Fábrica”. El estado no autenticado no recibe datos operativos; las operaciones y reportes también verifican rol/sesión. Aun así, el acceso local no sustituye un backend: los datos guardados pueden ser inspeccionados o modificados en el dispositivo.
+
+Las reglas de negocio principales tienen pruebas en `src/domain/businessRules.test.js`; ejecuta `npm test`. No hay un script de lint ni TypeScript configurado en este scaffold.
 
 ## Copia privada en GitHub
 

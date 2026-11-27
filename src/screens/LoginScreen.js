@@ -1,187 +1,130 @@
-import React, { useState, useRef } from 'react';
-import {
-  StyleSheet,
-  Text,
-  View,
-  TouchableOpacity,
-  TextInput,
-  Vibration,
-  Animated,
-  ScrollView,
-} from 'react-native';
+import React, { useState } from 'react';
+import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { COLORS } from '../constants/colors';
 import { useApp } from '../context/AppContext';
 
-export default function LoginScreen({ navigation }) {
-  const { iniciarSesion, pinSeguridad } = useApp();
+const MODES = [
+  { id: 'worker', label: 'Trabajador' },
+  { id: 'staff', label: 'Dueño / Gerente' },
+];
+
+export default function LoginScreen() {
+  const { ownerAccountConfigured, iniciarSesionTrabajador, iniciarSesionConCredenciales, crearCuentaDueño } = useApp();
+  const [mode, setMode] = useState(ownerAccountConfigured ? 'worker' : 'setup');
+  const [nombre, setNombre] = useState('');
   const [pin, setPin] = useState('');
-  const [errorMsg, setErrorMsg] = useState('');
-  const [accesoCorrecto, setAccesoCorrecto] = useState(false);
-  const inputRef = useRef(null);
-  const shakeAnim = useRef(new Animated.Value(0)).current;
+  const [usuario, setUsuario] = useState('');
+  const [clave, setClave] = useState('');
+  const [error, setError] = useState('');
 
-  const triggerShake = () => {
-    Animated.sequence([
-      Animated.timing(shakeAnim, { toValue: 10, duration: 60, useNativeDriver: true }),
-      Animated.timing(shakeAnim, { toValue: -10, duration: 60, useNativeDriver: true }),
-      Animated.timing(shakeAnim, { toValue: 8, duration: 60, useNativeDriver: true }),
-      Animated.timing(shakeAnim, { toValue: -8, duration: 60, useNativeDriver: true }),
-      Animated.timing(shakeAnim, { toValue: 0, duration: 60, useNativeDriver: true }),
-    ]).start();
-  };
-
-  const procesarPin = (codigo) => {
-    if (codigo.length === 6) {
-      const res = iniciarSesion(codigo);
-      if (res.exito) {
-        setAccesoCorrecto(true);
-        setErrorMsg('');
-      } else {
-        triggerShake();
-        try { Vibration.vibrate(200); } catch (e) {}
-        setErrorMsg('Contraseña incorrecta');
-        setTimeout(() => { setPin(''); setErrorMsg(''); }, 900);
-      }
+  const submit = () => {
+    const result = mode === 'setup'
+      ? crearCuentaDueño({ nombre, usuario, clave })
+      : mode === 'worker'
+        ? iniciarSesionTrabajador(nombre, pin)
+        : iniciarSesionConCredenciales(usuario, clave);
+    if (!result.exito) {
+      setError(result.mensaje);
+      return;
     }
+    setError('');
   };
-
-  const presionarTecla = (num) => {
-    if (pin.length < 6) {
-      const nuevo = pin + num;
-      setPin(nuevo);
-      setErrorMsg('');
-      if (nuevo.length === 6) procesarPin(nuevo);
-    }
-  };
-
-  const borrar = () => {
-    if (pin.length > 0) { setPin(pin.slice(0, -1)); setErrorMsg(''); }
-  };
-
-  const limpiar = () => { setPin(''); setErrorMsg(''); };
-
-  const handleTextChange = (text) => {
-    const solo = text.replace(/[^0-9]/g, '').slice(0, 6);
-    setPin(solo);
-    setErrorMsg('');
-    if (solo.length === 6) procesarPin(solo);
-  };
-
-  const teclado = [
-    ['1', '2', '3'],
-    ['4', '5', '6'],
-    ['7', '8', '9'],
-    ['C', '0', '⌫'],
-  ];
 
   return (
     <SafeAreaView style={styles.safe}>
       <StatusBar style="dark" />
-
-      {/* Cabecera de la pantalla */}
-      <View style={styles.topBar}>
-        <Text style={styles.topBrand}>⚙ BOLTSTOCK INDUSTRIAL</Text>
-        <View style={styles.topBadge}>
-          <Text style={styles.topBadgeText}>TERMINAL</Text>
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <View style={styles.brand}>
+          <Text style={styles.brandMark}>B</Text>
+          <Text style={styles.brandName}>BOLTSTOCK</Text>
+          <Text style={styles.subtitle}>Acceso al equipo de planta</Text>
         </View>
-      </View>
 
-      <ScrollView
-        contentContainerStyle={styles.scroll}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-      >
-        {/* Icono y título */}
-        <View style={styles.hero}>
-          <View style={styles.lockCircle}>
-            <Text style={styles.lockEmoji}>🔒</Text>
+        {ownerAccountConfigured ? (
+          <View style={styles.modeRow}>
+            {MODES.map((item) => (
+              <TouchableOpacity
+                key={item.id}
+                accessibilityRole="button"
+                accessibilityState={{ selected: mode === item.id }}
+                style={[styles.modeButton, mode === item.id && styles.modeButtonSelected]}
+                onPress={() => { setMode(item.id); setError(''); }}
+              >
+                <Text style={[styles.modeText, mode === item.id && styles.modeTextSelected]}>{item.label}</Text>
+              </TouchableOpacity>
+            ))}
           </View>
-          <Text style={styles.title}>Acceso Operativo</Text>
-          <Text style={styles.subtitle}>Ingresa el código de 6 dígitos de la terminal</Text>
+        ) : null}
+
+        <View style={styles.card}>
+          <Text style={styles.title}>
+            {mode === 'setup' ? 'Configurar cuenta del dueño' : mode === 'worker' ? 'Acceso de trabajador' : 'Acceso de supervisión'}
+          </Text>
+          {mode === 'setup' ? (
+            <>
+              <Text style={styles.helper}>Crea la primera cuenta con un usuario y contraseña. No hay credenciales de fábrica.</Text>
+              <Text style={styles.label}>NOMBRE DEL DUEÑO</Text>
+              <TextInput autoCapitalize="words" onChangeText={setNombre} placeholder="Nombre" style={styles.input} value={nombre} />
+              <Text style={styles.label}>USUARIO</Text>
+              <TextInput autoCapitalize="none" autoCorrect={false} onChangeText={setUsuario} placeholder="Usuario" style={styles.input} value={usuario} />
+              <Text style={styles.label}>CONTRASEÑA (8 CARACTERES MÍNIMO)</Text>
+              <TextInput autoCapitalize="none" onChangeText={setClave} placeholder="Contraseña" secureTextEntry style={styles.input} value={clave} />
+            </>
+          ) : mode === 'worker' ? (
+            <>
+              <Text style={styles.label}>NOMBRE REGISTRADO</Text>
+              <TextInput
+                autoCapitalize="words"
+                autoCorrect={false}
+                onChangeText={(value) => { setNombre(value); setError(''); }}
+                placeholder="Nombre del trabajador"
+                style={styles.input}
+                value={nombre}
+              />
+              <Text style={styles.label}>PIN PERSONAL</Text>
+              <TextInput
+                keyboardType="number-pad"
+                maxLength={6}
+                onChangeText={(value) => { setPin(value.replace(/\D/g, '')); setError(''); }}
+                placeholder="PIN de 4 a 6 dígitos"
+                secureTextEntry
+                style={styles.input}
+                value={pin}
+              />
+              <Text style={styles.helper}>El dueño crea la cuenta y asigna este PIN.</Text>
+            </>
+          ) : (
+            <>
+              <Text style={styles.label}>USUARIO</Text>
+              <TextInput
+                autoCapitalize="none"
+                autoCorrect={false}
+                onChangeText={(value) => { setUsuario(value); setError(''); }}
+                placeholder="Usuario"
+                style={styles.input}
+                value={usuario}
+              />
+              <Text style={styles.label}>CONTRASEÑA</Text>
+              <TextInput
+                autoCapitalize="none"
+                onChangeText={(value) => { setClave(value); setError(''); }}
+                onSubmitEditing={submit}
+                placeholder="Contraseña"
+                secureTextEntry
+                style={styles.input}
+                value={clave}
+              />
+              <Text style={styles.helper}>Dueño y gerente usan cuentas individuales.</Text>
+            </>
+          )}
+          {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+          <TouchableOpacity accessibilityRole="button" onPress={submit} style={styles.submit}>
+            <Text style={styles.submitText}>{mode === 'setup' ? 'Crear cuenta del dueño' : 'Entrar'}</Text>
+          </TouchableOpacity>
         </View>
-
-        {/* Input oculto para teclado físico */}
-        <TextInput
-          ref={inputRef}
-          style={styles.hiddenInput}
-          keyboardType="numeric"
-          maxLength={6}
-          value={pin}
-          onChangeText={handleTextChange}
-        />
-
-        {/* Casillas visuales del PIN */}
-        <TouchableOpacity activeOpacity={1} onPress={() => inputRef.current?.focus()}>
-          <Animated.View style={[styles.pinRow, { transform: [{ translateX: shakeAnim }] }]}>
-            {[0, 1, 2, 3, 4, 5].map((i) => {
-              const dig = pin[i];
-              const lleno = dig !== undefined;
-              const actual = pin.length === i;
-              return (
-                <View key={i} style={[
-                  styles.pinSlot,
-                  lleno && styles.pinSlotFilled,
-                  actual && styles.pinSlotActive,
-                  errorMsg ? styles.pinSlotError : null,
-                  accesoCorrecto ? styles.pinSlotOk : null,
-                ]}>
-                  <Text style={[styles.pinDot, accesoCorrecto && { color: COLORS.success }]}>
-                    {lleno ? (accesoCorrecto ? dig : '●') : ''}
-                  </Text>
-                </View>
-              );
-            })}
-          </Animated.View>
-        </TouchableOpacity>
-
-        {/* Estado */}
-        <View style={styles.msgBox}>
-          {errorMsg
-            ? <Text style={styles.msgError}>⚠️ {errorMsg}</Text>
-            : accesoCorrecto
-              ? <Text style={styles.msgOk}>✓ Acceso concedido</Text>
-              : <Text style={styles.msgHint}>Código de {6 - pin.length} dígito{6 - pin.length !== 1 ? 's' : ''} restante{6 - pin.length !== 1 ? 's' : ''}</Text>
-          }
-        </View>
-
-        {/* Teclado numérico */}
-        <View style={styles.keypad}>
-          {teclado.map((fila, fi) => (
-            <View key={fi} style={styles.keyRow}>
-              {fila.map((tecla) => {
-                const esClear = tecla === 'C';
-                const esBack = tecla === '⌫';
-                return (
-                  <TouchableOpacity
-                    key={tecla}
-                    style={[styles.key, (esClear || esBack) && styles.keySpecial]}
-                    onPress={() => esClear ? limpiar() : esBack ? borrar() : presionarTecla(tecla)}
-                    activeOpacity={0.65}
-                  >
-                    <Text style={[styles.keyText, (esClear || esBack) && styles.keySpecialText]}>
-                      {tecla}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          ))}
-        </View>
-
-        {/* Separador */}
-        <View style={styles.divider} />
-
-        {/* Acceso supervisor — navega a pantalla real */}
-        <TouchableOpacity
-          style={styles.supervisorBtn}
-          onPress={() => navigation.navigate('Supervisor')}
-          activeOpacity={0.8}
-        >
-          <Text style={styles.supervisorBtnText}>🛡️ Acceso de Supervisor</Text>
-          <Text style={styles.supervisorBtnSub}>Cambiar contraseña · Gestión de accesos</Text>
-        </TouchableOpacity>
+        <Text style={styles.notice}>Las cuentas se guardan en este dispositivo. No hay sincronización centralizada.</Text>
       </ScrollView>
     </SafeAreaView>
   );
@@ -189,63 +132,23 @@ export default function LoginScreen({ navigation }) {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#F8FAFC' },
-  topBar: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 18,
-    paddingVertical: 12,
-    backgroundColor: '#FFFFFF',
-    borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
-  },
-  topBrand: { fontSize: 12, fontWeight: '900', color: '#0F172A', letterSpacing: 0.5 },
-  topBadge: { backgroundColor: '#DBEAFE', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10 },
-  topBadgeText: { fontSize: 10, fontWeight: 'bold', color: '#1D4ED8' },
-  scroll: { flexGrow: 1, alignItems: 'center', paddingHorizontal: 24, paddingVertical: 28 },
-  hero: { alignItems: 'center', marginBottom: 24 },
-  lockCircle: {
-    width: 72, height: 72, borderRadius: 36,
-    backgroundColor: '#EFF6FF', borderWidth: 2, borderColor: '#BFDBFE',
-    alignItems: 'center', justifyContent: 'center', marginBottom: 14,
-  },
-  lockEmoji: { fontSize: 34 },
-  title: { fontSize: 22, fontWeight: '900', color: '#0F172A' },
-  subtitle: { fontSize: 13, color: '#64748B', marginTop: 4, textAlign: 'center' },
-  hiddenInput: { position: 'absolute', opacity: 0, width: 1, height: 1 },
-  pinRow: { flexDirection: 'row', gap: 10, marginBottom: 12 },
-  pinSlot: {
-    width: 46, height: 54, borderRadius: 10,
-    borderWidth: 2, borderColor: '#CBD5E1', backgroundColor: '#FFF',
-    alignItems: 'center', justifyContent: 'center',
-  },
-  pinSlotActive: { borderColor: COLORS.primary, backgroundColor: '#EFF6FF' },
-  pinSlotFilled: { borderColor: '#1D4ED8', backgroundColor: '#F8FAFC' },
-  pinSlotError: { borderColor: COLORS.danger, backgroundColor: '#FEF2F2' },
-  pinSlotOk: { borderColor: COLORS.success, backgroundColor: '#F0FDF4' },
-  pinDot: { fontSize: 22, fontWeight: 'bold', color: '#1D4ED8' },
-  msgBox: { minHeight: 26, alignItems: 'center', marginBottom: 20 },
-  msgError: { fontSize: 13, fontWeight: 'bold', color: COLORS.danger },
-  msgOk: { fontSize: 13, fontWeight: 'bold', color: COLORS.success },
-  msgHint: { fontSize: 12, color: '#94A3B8' },
-  keypad: { width: '100%', maxWidth: 290, gap: 10 },
-  keyRow: { flexDirection: 'row', gap: 12 },
-  key: {
-    flex: 1, height: 56, borderRadius: 28,
-    backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0',
-    alignItems: 'center', justifyContent: 'center',
-    shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 2, elevation: 1,
-  },
-  keyText: { fontSize: 22, fontWeight: '700', color: '#1E293B' },
-  keySpecial: { backgroundColor: '#F1F5F9', borderColor: '#CBD5E1' },
-  keySpecialText: { fontSize: 18, fontWeight: '700', color: '#475569' },
-  divider: { width: '80%', height: 1, backgroundColor: '#E2E8F0', marginVertical: 24 },
-  supervisorBtn: {
-    width: '100%', backgroundColor: '#FFFFFF',
-    borderWidth: 1.5, borderColor: '#CBD5E1', borderRadius: 12,
-    paddingVertical: 14, paddingHorizontal: 20,
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-  },
-  supervisorBtnText: { fontSize: 14, fontWeight: 'bold', color: '#334155' },
-  supervisorBtnSub: { fontSize: 11, color: '#94A3B8', marginTop: 2 },
+  content: { flexGrow: 1, justifyContent: 'center', padding: 22 },
+  brand: { alignItems: 'center', marginBottom: 28 },
+  brandMark: { color: COLORS.primary, fontSize: 44, fontWeight: '900' },
+  brandName: { color: '#0F172A', fontSize: 18, fontWeight: '900', letterSpacing: 2 },
+  subtitle: { color: '#64748B', fontSize: 13, marginTop: 6 },
+  modeRow: { flexDirection: 'row', backgroundColor: '#E2E8F0', borderRadius: 12, padding: 4, marginBottom: 14 },
+  modeButton: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 9 },
+  modeButtonSelected: { backgroundColor: '#FFFFFF' },
+  modeText: { color: '#64748B', fontSize: 13, fontWeight: '700' },
+  modeTextSelected: { color: COLORS.primary },
+  card: { backgroundColor: '#FFFFFF', borderRadius: 16, padding: 20, borderColor: '#E2E8F0', borderWidth: 1 },
+  title: { color: '#0F172A', fontSize: 19, fontWeight: '800', marginBottom: 12 },
+  label: { color: '#475569', fontSize: 11, fontWeight: '800', marginTop: 12, marginBottom: 6 },
+  input: { borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 9, backgroundColor: '#F8FAFC', padding: 12, fontSize: 15, color: '#0F172A' },
+  helper: { color: '#64748B', fontSize: 11, marginTop: 8 },
+  error: { color: COLORS.danger, fontSize: 12, fontWeight: '700', marginTop: 12 },
+  submit: { backgroundColor: COLORS.primary, padding: 14, alignItems: 'center', borderRadius: 10, marginTop: 18 },
+  submitText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
+  notice: { color: '#64748B', fontSize: 11, lineHeight: 17, textAlign: 'center', marginTop: 18 },
 });

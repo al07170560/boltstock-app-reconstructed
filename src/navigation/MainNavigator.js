@@ -8,6 +8,9 @@ import CompanyScreen from '../screens/CompanyScreen';
 import CambiarPINScreen from '../screens/CambiarPINScreen';
 import SupervisorScreen from '../screens/SupervisorScreen';
 import RecoveredScreensScreen from '../screens/RecoveredScreensScreen';
+import TeamManagementScreen from '../screens/TeamManagementScreen';
+import MaintenanceScreen from '../screens/MaintenanceScreen';
+import ProductionAnalyticsScreen from '../screens/ProductionAnalyticsScreen';
 
 const Tab = createBottomTabNavigator();
 const Stack = createStackNavigator();
@@ -38,6 +41,9 @@ export default function MainNavigator() {
       <Stack.Screen name="AppTabs" component={AppTabs} />
       <Stack.Screen name="Supervisor" component={SupervisorScreen} />
       <Stack.Screen name="CambiarPIN" component={CambiarPINScreen} />
+      <Stack.Screen name="Equipo" component={TeamManagementScreen} />
+      <Stack.Screen name="Mantenimiento" component={MaintenanceScreen} />
+      <Stack.Screen name="AnaliticaProduccion" component={ProductionAnalyticsScreen} />
     </Stack.Navigator>
   );
 }
