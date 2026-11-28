@@ -14,7 +14,10 @@ import { useApp } from '../context/AppContext';
 export default function HomeScreen({ navigation }) {
   const { empresaSeleccionada, metricas, pedidos, usuarioActual } = useApp();
 
-  const irAInventario = () => navigation?.navigate('Inventario');
+  const irAInventario = (vistaInicial = 'maquinaria') => navigation?.navigate('Inventario', {
+    vistaInicial,
+    actualizacion: Date.now(),
+  });
   const irAPedidos = () => navigation?.navigate('Pedidos');
 
   return (
@@ -31,7 +34,7 @@ export default function HomeScreen({ navigation }) {
         {/* Tarjeta de Inventario */}
         <TouchableOpacity
           style={[styles.card, { backgroundColor: COLORS.accentYellow }]}
-          onPress={() => navigation?.navigate('Inventario')}
+          onPress={() => irAInventario('maquinaria')}
           activeOpacity={0.88}
         >
           <View style={styles.cardHeaderRow}>
@@ -77,7 +80,7 @@ export default function HomeScreen({ navigation }) {
             <TouchableOpacity
               accessibilityRole="button"
               accessibilityLabel="Ver registros de merma en inventario"
-              onPress={irAInventario}
+              onPress={() => irAInventario('perdidas')}
               style={styles.summaryColumn}
             >
               <Text style={styles.summaryBoxLabel}>MERMA TOTAL</Text>

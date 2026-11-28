@@ -13,15 +13,24 @@ import { COLORS } from '../constants/colors';
 import Header from '../components/Header';
 import { useApp } from '../context/AppContext';
 
-export default function InventoryScreen({ navigation }) {
+export default function InventoryScreen({ navigation, route }) {
   const {
     empresaSeleccionada,
     maquinas,
     piezasPerdidas,
     categoriasMerma,
     registrarMerma,
+    metricas,
   } = useApp();
   const [categoriaActiva, setCategoriaActiva] = useState('rotas');
+  const [seccionManual, setSeccionManual] = useState(null);
+  const seccionSolicitada = route?.params?.vistaInicial === 'perdidas'
+    || route?.params?.vistaInicial === 'merma'
+    ? 'merma'
+    : route?.params?.vistaInicial === 'maquinaria' ? 'maquinaria' : null;
+  const seccionActiva = seccionManual?.actualizacion === route?.params?.actualizacion
+    ? seccionManual.seccion
+    : seccionSolicitada || 'maquinaria';
   const [piezaSeleccionadaId, setPiezaSeleccionadaId] = useState('');
   const [cantidadMerma, setCantidadMerma] = useState('');
   const [causaMerma, setCausaMerma] = useState('');
@@ -73,6 +82,31 @@ export default function InventoryScreen({ navigation }) {
       <Header title="Inventario" empresaNombre={empresaSeleccionada?.nombre} />
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text style={styles.description}>Consulta de existencias. Los retiros y cambios se registran desde mantenimiento para conservar su motivo y el tiempo de paro relacionado.</Text>
+        <View style={styles.sectionTabs}>
+          {[
+            { id: 'maquinaria', label: 'Maquinaria y stock' },
+            { id: 'merma', label: `Registro de merma (${metricas.totalMermaRegistrada})` },
+          ].map((section) => {
+            const activa = seccionActiva === section.id;
+            return (
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityState={{ selected: activa }}
+                key={section.id}
+                onPress={() => setSeccionManual({
+                  seccion: section.id,
+                  actualizacion: route?.params?.actualizacion,
+                })}
+                style={[styles.sectionTab, activa && styles.sectionTabSelected]}
+              >
+                <Text style={[styles.sectionTabText, activa && styles.sectionTabTextSelected]}>
+                  {section.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+        {seccionActiva === 'merma' ? (
         <View style={styles.wasteCard}>
           <Text style={styles.wasteTitle}>Registro de merma</Text>
           <Text style={styles.wasteDescription}>Selecciona una categoría para filtrar los registros y guardar una nueva merma.</Text>
@@ -166,27 +200,31 @@ export default function InventoryScreen({ navigation }) {
           ))}
           {registrosMerma.length === 0 ? <Text style={styles.emptyWaste}>No hay registros en esta categoría.</Text> : null}
         </View>
-        <TouchableOpacity style={styles.maintenance} onPress={() => navigation.navigate('Mantenimiento')}>
-          <Text style={styles.maintenanceText}>+ Registrar mantenimiento / retiro de piezas</Text>
-        </TouchableOpacity>
-        {maquinas.map((machine) => (
-          <View key={machine.id} style={styles.machine}>
-            <Text style={styles.machineTag}>{machine.tag}</Text>
-            <Text style={styles.machineName}>{machine.nombre}</Text>
-            {machine.piezas.map((part) => {
-              const low = part.stock <= part.stockMinimo;
-              return (
-                <View key={part.id} style={styles.part}>
-                  <View style={styles.flex}>
-                    <Text style={styles.partName}>{part.nombre}</Text>
-                    <Text style={styles.sku}>{part.sku} · Mínimo {part.stockMinimo}</Text>
+        ) : (
+        <>
+          <TouchableOpacity style={styles.maintenance} onPress={() => navigation.navigate('Mantenimiento')}>
+            <Text style={styles.maintenanceText}>+ Registrar mantenimiento / retiro de piezas</Text>
+          </TouchableOpacity>
+          {maquinas.map((machine) => (
+            <View key={machine.id} style={styles.machine}>
+              <Text style={styles.machineTag}>{machine.tag}</Text>
+              <Text style={styles.machineName}>{machine.nombre}</Text>
+              {machine.piezas.map((part) => {
+                const low = part.stock <= part.stockMinimo;
+                return (
+                  <View key={part.id} style={styles.part}>
+                    <View style={styles.flex}>
+                      <Text style={styles.partName}>{part.nombre}</Text>
+                      <Text style={styles.sku}>{part.sku} · Mínimo {part.stockMinimo}</Text>
+                    </View>
+                    <Text style={[styles.stock, low && styles.low]}>{part.stock} {part.unidad}</Text>
                   </View>
-                  <Text style={[styles.stock, low && styles.low]}>{part.stock} {part.unidad}</Text>
-                </View>
-              );
-            })}
-          </View>
-        ))}
+                );
+              })}
+            </View>
+          ))}
+        </>
+        )}
       </ScrollView>
     </SafeAreaView>
   );
@@ -196,6 +234,14 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.background },
   content: { padding: 16, paddingBottom: 36 },
   description: { color: COLORS.textSecondary, fontSize: 12, lineHeight: 18, marginBottom: 12 },
+  sectionTabs: {
+    flexDirection: 'row', marginBottom: 12, backgroundColor: '#E2E8F0',
+    borderRadius: 999, padding: 3,
+  },
+  sectionTab: { flex: 1, minHeight: 40, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center', borderRadius: 999 },
+  sectionTabSelected: { backgroundColor: '#FFFFFF', elevation: 1 },
+  sectionTabText: { color: COLORS.textSecondary, fontSize: 10, fontWeight: '700', textAlign: 'center' },
+  sectionTabTextSelected: { color: COLORS.primary },
   wasteCard: { backgroundColor: '#FFFFFF', borderRadius: 12, padding: 14, marginBottom: 14 },
   wasteTitle: { color: COLORS.textPrimary, fontSize: 16, fontWeight: '900' },
   wasteDescription: { color: COLORS.textSecondary, fontSize: 11, lineHeight: 16, marginTop: 5, marginBottom: 10 },
