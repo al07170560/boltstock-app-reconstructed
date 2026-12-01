@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="880" viewBox="0 0 1200 880" role="img" aria-labelledby="titulo descripcion">
+  <title id="titulo">Modelo entidad-relación de BoltStock Industrial</title>
+  <desc id="descripcion">Diagrama de 11 tablas: empresa, plantas, perfiles, maquinas, piezas, costos_piezas, costos_maquinas, mermas, mantenimientos, pedidos y pedido_items.</desc>
+
+  <defs>
+    <marker id="flecha" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#475569"/>
+    </marker>
+    <style>
+      .titulo { font: 700 22px 'Segoe UI', Arial, sans-serif; fill: #0f172a; }
+      .subtitulo { font: 400 13px 'Segoe UI', Arial, sans-serif; fill: #475569; }
+      .entidad { font: 700 13px 'Segoe UI', Arial, sans-serif; fill: #0f172a; }
+      .campo { font: 400 11px Consolas, 'Courier New', monospace; fill: #1e293b; }
+      .etiqueta { font: 400 11px 'Segoe UI', Arial, sans-serif; fill: #475569; }
+      .leyenda { font: 400 12px 'Segoe UI', Arial, sans-serif; fill: #334155; }
+      .caja { stroke: #334155; stroke-width: 1.4; }
+      .linea { stroke: #475569; stroke-width: 1.5; fill: none; }
+      .identidad { fill: #e0ecff; }
+      .catalogo { fill: #e3f6e5; }
+      .operacion { fill: #fff1dc; }
+      .costo { fill: #f3e8ff; }
+    </style>
+  </defs>
+
+  <rect x="0" y="0" width="1200" height="880" fill="#f8fafc"/>
+  <text class="titulo" x="40" y="38">BoltStock Industrial · Modelo entidad-relación (PostgreSQL / Supabase)</text>
+  <text class="subtitulo" x="40" y="60">11 tablas · RLS por fila · costos separados para ocultarlos a los trabajadores</text>
+
+  <!-- EMPRESA -->
+  <rect class="caja identidad" x="470" y="60" width="260" height="96" rx="8"/>
+  <text class="entidad" x="482" y="80">EMPRESA</text>
+  <text class="campo" x="482" y="102">id uuid PK</text>
+  <text class="campo" x="482" y="118">nombre text</text>
+  <text class="campo" x="482" y="134">sector text</text>
+  <text class="campo" x="482" y="150">creado_en / actualizado_en</text>
+
+  <!-- PLANTAS -->
+  <rect class="caja identidad" x="470" y="200" width="260" height="120" rx="8"/>
+  <text class="entidad" x="482" y="220">PLANTAS</text>
+  <text class="campo" x="482" y="242">id uuid PK</text>
+  <text class="campo" x="482" y="258">empresa_id uuid FK</text>
+  <text class="campo" x="482" y="274">codigo text UK</text>
+  <text class="campo" x="482" y="290">terminal text UK</text>
+  <text class="campo" x="482" y="306">activa boolean</text>
+
+  <!-- PERFILES -->
+  <rect class="caja identidad" x="90" y="190" width="250" height="140" rx="8"/>
+  <text class="entidad" x="102" y="210">PERFILES</text>
+  <text class="campo" x="102" y="232">id uuid PK (auth.users)</text>
+  <text class="campo" x="102" y="248">empresa_id uuid FK</text>
+  <text class="campo" x="102" y="264">planta_id uuid FK (opc.)</text>
+  <text class="campo" x="102" y="280">rol owner|manager|worker</text>
+  <text class="campo" x="102" y="296">nombre_usuario text UK</text>
+  <text class="campo" x="102" y="312">activo boolean</text>
+
+  <!-- MAQUINAS -->
+  <rect class="caja catalogo" x="470" y="380" width="260" height="110" rx="8"/>
+  <text class="entidad" x="482" y="400">MAQUINAS</text>
+  <text class="campo" x="482" y="422">id uuid PK</text>
+  <text class="campo" x="482" y="438">planta_id uuid FK</text>
+  <text class="campo" x="482" y="454">tag text UK</text>
+  <text class="campo" x="482" y="470">nombre / detalles</text>
+
+  <!-- PEDIDOS -->
+  <rect class="caja operacion" x="850" y="200" width="260" height="120" rx="8"/>
+  <text class="entidad" x="862" y="220">PEDIDOS</text>
+  <text class="campo" x="862" y="242">id uuid PK</text>
+  <text class="campo" x="862" y="258">planta_id uuid FK</text>
+  <text class="campo" x="862" y="274">codigo text UK</text>
+  <text class="campo" x="862" y="290">estado En proceso|Confirmado|Cancelado</text>
+  <text class="campo" x="862" y="306">fechas date</text>
+
+  <!-- PIEZAS -->
+  <rect class="caja catalogo" x="470" y="560" width="260" height="130" rx="8"/>
+  <text class="entidad" x="482" y="580">PIEZAS</text>
+  <text class="campo" x="482" y="602">id uuid PK</text>
+  <text class="campo" x="482" y="618">maquina_id uuid FK</text>
+  <text class="campo" x="482" y="634">sku text UK</text>
+  <text class="campo" x="482" y="650">stock integer &gt;= 0</text>
+  <text class="campo" x="482" y="666">stock_minimo integer</text>
+
+  <!-- MERMAS -->
+  <rect class="caja operacion" x="90" y="560" width="250" height="120" rx="8"/>
+  <text class="entidad" x="102" y="580">MERMAS</text>
+  <text class="campo" x="102" y="602">id uuid PK</text>
+  <text class="campo" x="102" y="618">pieza_id uuid FK</text>
+  <text class="campo" x="102" y="634">categoria rotas|fueraDeMedida|incompletas</text>
+  <text class="campo" x="102" y="650">cantidad integer &gt; 0</text>
+  <text class="campo" x="102" y="666">registrado_por uuid FK</text>
+
+  <!-- MANTENIMIENTOS -->
+  <rect class="caja operacion" x="850" y="380" width="260" height="140" rx="8"/>
+  <text class="entidad" x="862" y="400">MANTENIMIENTOS</text>
+  <text class="campo" x="862" y="422">id uuid PK</text>
+  <text class="campo" x="862" y="438">maquina_id uuid FK</text>
+  <text class="campo" x="862" y="454">pieza_id uuid FK (opc.)</text>
+  <text class="campo" x="862" y="470">cantidad_reemplazada integer</text>
+  <text class="campo" x="862" y="486">horas_detenidas numeric</text>
+  <text class="campo" x="862" y="502">registrado_por uuid FK</text>
+
+  <!-- COSTOS_PIEZAS -->
+  <rect class="caja costo" x="90" y="720" width="250" height="80" rx="8"/>
+  <text class="entidad" x="102" y="740">COSTOS_PIEZAS</text>
+  <text class="campo" x="102" y="762">pieza_id uuid PK/FK (1:1)</text>
+  <text class="campo" x="102" y="778">costo_unitario numeric</text>
+
+  <!-- COSTOS_MAQUINAS -->
+  <rect class="caja costo" x="850" y="560" width="260" height="80" rx="8"/>
+  <text class="entidad" x="862" y="580">COSTOS_MAQUINAS</text>
+  <text class="campo" x="862" y="602">maquina_id uuid PK/FK (1:1)</text>
+  <text class="campo" x="862" y="618">costo_hora_detenida numeric</text>
+
+  <!-- PEDIDO_ITEMS -->
+  <rect class="caja operacion" x="850" y="720" width="260" height="100" rx="8"/>
+  <text class="entidad" x="862" y="740">PEDIDO_ITEMS</text>
+  <text class="campo" x="862" y="762">id uuid PK</text>
+  <text class="campo" x="862" y="778">pedido_id uuid FK</text>
+  <text class="campo" x="862" y="794">pieza_id uuid FK (opc.)</text>
+  <text class="campo" x="862" y="810">sku / nombre / cantidad</text>
+
+  <!-- RELACIONES -->
+  <path class="linea" d="M600 156 V200" marker-end="url(#flecha)"/>
+  <text class="etiqueta" x="608" y="182">1..3</text>
+
+  <path class="linea" d="M470 110 H430 V260 H340" marker-end="url(#flecha)"/>
+  <text class="etiqueta" x="438" y="145">N</text>
+
+  <path class="linea" d="M470 280 H340" marker-end="url(#flecha)"/>
+  <text class="etiqueta" x="405" y="274">N</text>
+
+  <path class="linea" d="M600 320 V380" marker-end="url(#flecha)"/>
+  <path class="linea" d="M730 240 H850" marker-end="url(#flecha)"/>
+  <path class="linea" d="M600 490 V560" marker-end="url(#flecha)"/>
+  <path class="linea" d="M730 430 H850" marker-end="url(#flecha)"/>
+
+  <path class="linea" d="M470 620 H340" marker-end="url(#flecha)"/>
+  <path class="linea" d="M530 690 V705 H215 V720" marker-end="url(#flecha)"/>
+  <path class="linea" d="M730 620 H790 V600 H850" marker-end="url(#flecha)"/>
+  <path class="linea" d="M700 690 V730 H800 V790 H850" marker-end="url(#flecha)"/>
+
+  <path class="linea" d="M1110 260 H1165 V770 H1110" marker-end="url(#flecha)"/>
+  <text class="etiqueta" x="1128" y="300">1..N</text>
+
+  <path class="linea" d="M215 330 V560" marker-end="url(#flecha)"/>
+  <text class="etiqueta" x="222" y="420">registra</text>
+
+  <path class="linea" d="M300 330 V350 H980 V380" marker-end="url(#flecha)"/>
+  <text class="etiqueta" x="610" y="344">registra</text>
+
+  <!-- LEYENDA -->
+  <text class="leyenda" x="90" y="838">PK = llave primaria · FK = llave foránea · UK = valor único · (opc.) = columna opcional</text>
+  <text class="leyenda" x="90" y="858">Azul: identidad y organización · Verde: catálogo · Naranja: operación · Morado: costos restringidos</text>
+</svg>

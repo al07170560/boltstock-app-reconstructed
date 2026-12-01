@@ -1,0 +1,16 @@
+-- ============================================================================
+-- BoltStock Industrial - seed.sql
+-- ============================================================================
+-- Intencionalmente vacío.
+--
+-- `[db.seed] enabled = false` en supabase/config.toml impide que este archivo
+-- se ejecute automáticamente. El catálogo inicial (empresa, plantas, máquinas,
+-- piezas y pedidos) vive en `supabase/migrations/20261130120400_05_initial_data.sql`.
+--
+-- Los datos ficticios que dependen de usuarios reales de Supabase Auth NO se
+-- cargan con `db push` ni con `db reset`. Se preparan en:
+--   scripts/database/01_crear_usuarios_prueba.mjs
+--   scripts/database/02_perfiles_y_datos_prueba.sql
+--
+-- Esto evita desplegar cuentas o registros de prueba en el proyecto remoto por
+-- accidente. Ver docs/database/07_guia_despliegue.md.
