@@ -115,6 +115,8 @@ psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" `
 | I-09 | Insertar un pedido confirmado sin fecha de recepción | `check_violation`. |
 | I-10 | Mantenimiento con pieza de otra máquina | `check_violation`. |
 | I-11 | Borrar pieza con mermas | `foreign_key_violation` (RESTRICT). |
+| I-12 | `fn_confirmar_pedido` sobre un pedido en proceso, dos veces seguidas | Primera llamada: confirma y suma el stock de cada línea. Segunda llamada (reintento): no vuelve a sumar stock (idempotente). |
+| I-13 | `fn_confirmar_pedido` sobre un pedido con una línea sin pieza vinculada ni SKU catalogado | `check_violation`; no se confirma el pedido ni se toca inventario. |
 
 También se verifica que las pruebas 9 y 10 se omiten limpiamente si aún no hay perfiles (`AVISO` en lugar de fallo).
 

@@ -171,7 +171,9 @@ Dos administradores pueden guardar al mismo tiempo. El diseño considera estos c
 | El pedido debe tener al menos una línea | `AppContext.js` | El pedido puede crearse vacío y llenarse después; forzarlo en la base complicaría la transición. |
 | La pieza del pedido debe ser de la planta del pedido | No existe hoy | La app concilia por SKU y no valida planta; no se inventa la regla. |
 | La merma descuenta stock | No existe hoy | La app registra mermas como historial; el ajuste es una acción separada. |
-| El mantenimiento descuenta stock | `AppContext.js` lo hace como operación | La transacción atómica se implementará al integrar Supabase. |
+| El mantenimiento descuenta stock | `AppContext.js` lo hace como operación | Pendiente: a diferencia de la recepción de pedidos (ver fila siguiente), el mantenimiento todavía no tiene su equivalente en una función de Postgres. |
+
+**Actualización (migración 06):** la recepción de pedidos **ya no** es una excepción. `fn_confirmar_pedido` (`supabase/migrations/20261201090000_06_recepcion_pedido.sql`) aplica el stock recibido y confirma el pedido en una sola transacción, con bloqueo de fila (`for update`) para dos confirmaciones simultáneas e idempotencia si el pedido ya estaba cerrado. Exige que cada línea tenga una pieza vinculada por id o por SKU antes de tocar inventario; si no la tiene, rechaza la confirmación en vez de adivinar o crear la pieza sola (ver el comentario al inicio de esa migración para la comparación con el comportamiento de SQLite).
 | Formato `DD/MM/YYYY` | Interfaz | La base guarda `date`/`timestamptz`, no texto formateado. |
 
 ---

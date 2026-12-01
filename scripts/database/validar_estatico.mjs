@@ -71,7 +71,7 @@ const migrations = existsSync(migrationDir)
   ? readdirSync(migrationDir).filter((name) => name.endsWith('.sql')).sort()
   : [];
 
-check(migrations.length === 5, `Hay ${migrations.length} migraciones (se esperaban 5).`);
+check(migrations.length === 6, `Hay ${migrations.length} migraciones (se esperaban 6).`);
 
 const timestamps = [];
 for (const file of migrations) {

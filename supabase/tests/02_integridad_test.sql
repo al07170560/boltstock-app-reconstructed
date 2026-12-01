@@ -157,7 +157,60 @@ begin
     when foreign_key_violation then null;
   end;
 
-  raise notice 'OK: restricciones, integridad referencial y cascadas verificadas.';
+  -- 11. fn_confirmar_pedido: aplica stock y confirma en una sola transacción
+  declare
+    v_pedido_bs98 uuid := '55555555-5555-4555-8555-555555555501';
+    v_pieza_7742 uuid := '44444444-4444-4444-8444-444444444401';
+    v_pieza_7743 uuid := '44444444-4444-4444-8444-444444444402';
+    v_stock_antes_7742 integer;
+    v_stock_antes_7743 integer;
+    v_resultado public.pedidos;
+  begin
+    select stock into v_stock_antes_7742 from public.piezas where id = v_pieza_7742;
+    select stock into v_stock_antes_7743 from public.piezas where id = v_pieza_7743;
+
+    select public.fn_confirmar_pedido(v_pedido_bs98) into v_resultado;
+
+    if v_resultado.estado <> 'Confirmado' or v_resultado.fecha_recepcion is null then
+      raise exception 'FALLO: fn_confirmar_pedido no dejó el pedido confirmado con fecha de recepción';
+    end if;
+    if (select stock from public.piezas where id = v_pieza_7742) <> v_stock_antes_7742 + 12 then
+      raise exception 'FALLO: fn_confirmar_pedido no sumó el stock de SKU-7742';
+    end if;
+    if (select stock from public.piezas where id = v_pieza_7743) <> v_stock_antes_7743 + 10 then
+      raise exception 'FALLO: fn_confirmar_pedido no sumó el stock de SKU-7743';
+    end if;
+
+    -- Reintento sobre el mismo pedido: idempotente, no vuelve a sumar stock.
+    perform public.fn_confirmar_pedido(v_pedido_bs98);
+    if (select stock from public.piezas where id = v_pieza_7742) <> v_stock_antes_7742 + 12 then
+      raise exception 'FALLO: confirmar dos veces el mismo pedido duplicó el stock';
+    end if;
+  end;
+
+  -- 12. fn_confirmar_pedido rechaza líneas sin pieza vinculada e inequívoca
+  declare
+    v_pedido_sin_vincular uuid;
+  begin
+    insert into public.pedidos (
+      planta_id, codigo, proveedor, estado, fecha_creacion, fecha_llegada
+    ) values (
+      v_planta, 'TEST-SIN-VINCULO-01', 'Proveedor de prueba', 'En proceso',
+      current_date, current_date + 3
+    ) returning id into v_pedido_sin_vincular;
+
+    insert into public.pedido_items (pedido_id, pieza_id, sku, nombre, cantidad)
+    values (v_pedido_sin_vincular, null, 'SKU-LIBRE-NO-EXISTE', 'Pieza sin catalogar', 1);
+
+    begin
+      perform public.fn_confirmar_pedido(v_pedido_sin_vincular);
+      raise exception 'FALLO: se confirmó un pedido con una línea sin pieza vinculada';
+    exception
+      when check_violation then null;
+    end;
+  end;
+
+  raise notice 'OK: restricciones, integridad referencial, cascadas y fn_confirmar_pedido verificadas.';
 end;
 $$;
 
