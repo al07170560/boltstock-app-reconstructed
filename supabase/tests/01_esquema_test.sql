@@ -8,9 +8,10 @@
 -- Uso sugerido (cuando exista una instancia local):
 --   npx supabase db reset          # aplica migraciones (requiere aprobación)
 --   psql "$DATABASE_URL" -f supabase/tests/01_esquema_test.sql
+-- También se puede pegar completo en el SQL Editor del panel de Supabase.
 -- ============================================================================
 
-\echo 'Prueba 01: estructura, RLS, restricciones e índices'
+-- Prueba 01: estructura, RLS, restricciones e índices
 
 do $$
 declare

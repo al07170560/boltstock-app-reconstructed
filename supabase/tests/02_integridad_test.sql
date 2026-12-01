@@ -7,9 +7,10 @@
 --
 -- Uso sugerido:
 --   psql "$DATABASE_URL" -f supabase/tests/02_integridad_test.sql
+-- También se puede pegar completo en el SQL Editor del panel de Supabase.
 -- ============================================================================
 
-\echo 'Prueba 02: integridad, restricciones y acciones referenciales'
+-- Prueba 02: integridad, restricciones y acciones referenciales
 
 begin;
 
@@ -214,5 +215,5 @@ begin
 end;
 $$;
 
-\echo 'Prueba 02 completada; revirtiendo cambios...'
+-- Prueba 02 completada; revirtiendo cambios...
 rollback;

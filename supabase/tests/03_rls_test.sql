@@ -20,9 +20,10 @@
 --
 -- Uso sugerido:
 --   psql "$DATABASE_URL" -f supabase/tests/03_rls_test.sql
+-- También se puede pegar completo en el SQL Editor del panel de Supabase.
 -- ============================================================================
 
-\echo 'Prueba 03: RLS, roles y aislamiento'
+-- Prueba 03: RLS, roles y aislamiento
 
 begin;
 
@@ -368,5 +369,5 @@ select public.test_assert_true(
 
 reset role;
 
-\echo 'Prueba 03 completada; revirtiendo cambios...'
+-- Prueba 03 completada; revirtiendo cambios...
 rollback;
