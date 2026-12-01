@@ -240,9 +240,10 @@ begin
   end if;
 
   -- Cualquier usuario solo puede cambiar su propio nombre visible.
+  -- new.nombre NO entra en esta condición a propósito: es el único campo que
+  -- sí se permite cambiar sobre la propia fila.
   if old.id = (select auth.uid()) then
-    if new.nombre is distinct from old.nombre
-       or new.rol is distinct from old.rol
+    if new.rol is distinct from old.rol
        or new.activo is distinct from old.activo
        or new.planta_id is distinct from old.planta_id
        or new.nombre_usuario is distinct from old.nombre_usuario then

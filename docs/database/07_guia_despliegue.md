@@ -130,7 +130,7 @@ Guarda esos archivos **fuera del repositorio** o en una carpeta ignorada. Pueden
 npx --yes supabase@2.122.1 db push --dry-run
 ```
 
-Revisa que aparezcan exactamente las 6 migraciones:
+Revisa que aparezcan exactamente las 7 migraciones:
 
 ```
 20261130120000_01_schema.sql
@@ -139,6 +139,7 @@ Revisa que aparezcan exactamente las 6 migraciones:
 20261130120300_04_rls_permissions.sql
 20261130120400_05_initial_data.sql
 20261201090000_06_recepcion_pedido.sql
+20261201100000_07_fix_proteger_perfil.sql
 ```
 
 ### 7.2. Aplicación real
@@ -161,6 +162,7 @@ npx --yes supabase@2.122.1 db push
 | `04_rls_permissions` | RLS, políticas y GRANT. | No. |
 | `05_initial_data` | Empresa, plantas, máquinas, piezas y pedidos iniciales. | Sí (catálogo). |
 | `06_recepcion_pedido` | Función `fn_confirmar_pedido` para aplicar stock y confirmar un pedido en una sola transacción. | No (solo define la función). |
+| `07_fix_proteger_perfil` | Corrige `fn_proteger_perfil`: permite cambiar el propio nombre (antes lo bloqueaba por error). | No (solo reemplaza la función). |
 
 `seed.sql` está vacío y `[db.seed] enabled = false`. **No se cargan usuarios ni datos demo** con `db push`.
 
@@ -203,7 +205,7 @@ select version, name
  order by version;
 ```
 
-Resultados esperados: 11 tablas, RLS activo, 1/3/3/11/3/5 filas, 6 migraciones.
+Resultados esperados: 11 tablas, RLS activo, 1/3/3/11/3/5 filas, 7 migraciones.
 
 ---
 

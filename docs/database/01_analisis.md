@@ -216,6 +216,7 @@ supabase/
     20261130120300_04_rls_permissions.sql
     20261130120400_05_initial_data.sql
     20261201090000_06_recepcion_pedido.sql
+    20261201100000_07_fix_proteger_perfil.sql
   tests/
     01_esquema_test.sql
     02_integridad_test.sql

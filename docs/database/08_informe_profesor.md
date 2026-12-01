@@ -61,6 +61,7 @@ El diseño propuesto conserva la funcionalidad actual y refuerza esas áreas.
 | Migración 04: RLS y permisos | `supabase/migrations/20261130120300_04_rls_permissions.sql` |
 | Migración 05: catálogo inicial | `supabase/migrations/20261130120400_05_initial_data.sql` |
 | Migración 06: confirmación atómica de pedidos | `supabase/migrations/20261201090000_06_recepcion_pedido.sql` |
+| Migración 07: corrección de fn_proteger_perfil | `supabase/migrations/20261201100000_07_fix_proteger_perfil.sql` |
 | Seed vacío e intencional | `supabase/seed.sql` |
 | Prueba de estructura | `supabase/tests/01_esquema_test.sql` |
 | Prueba de integridad | `supabase/tests/02_integridad_test.sql` |
@@ -139,7 +140,7 @@ node scripts/database/validar_estatico.mjs
 
 Comprueba, sin conectarse a una base:
 
-- 6 migraciones con nombres y orden correctos.
+- 7 migraciones con nombres y orden correctos.
 - Las 11 tablas están creadas.
 - Las 11 tablas tienen RLS y al menos una política.
 - Las políticas apuntan a tablas existentes.
