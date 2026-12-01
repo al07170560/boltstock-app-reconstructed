@@ -157,7 +157,11 @@ select id, 'rotas', 1, 'Prueba RLS', current_date, (select auth.uid())
  where sku = 'SKU-7742';
 
 select public.test_assert_true(
-  (select count(*) from public.mermas) = 1,
+  exists (
+    select 1 from public.mermas
+     where causa = 'Prueba RLS'
+       and registrado_por = (select auth.uid())
+  ),
   'trabajador debe poder registrar una merma propia'
 );
 
