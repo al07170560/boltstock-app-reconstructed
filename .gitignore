@@ -24,9 +24,6 @@ android/local.properties
 android/app/debug.keystore
 android/app/src/main/assets/index.android.bundle
 
-evidence/**
-!evidence/APK_ANALYSIS.md
-
 # Supabase CLI: estado local y credenciales de enlace
 supabase/.temp/
 .supabase/
