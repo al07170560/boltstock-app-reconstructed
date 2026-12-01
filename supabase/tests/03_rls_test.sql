@@ -175,15 +175,15 @@ select public.test_assert_throws(
 );
 
 -- Stock: permitido. Catálogo: rechazado por trigger.
-select public.test_assert_true(
-  (with actualizado as (
-     update public.piezas set stock = stock + 1
-      where sku = 'SKU-7742'
-      returning 1
-   )
-   select count(*) from actualizado) = 1,
-  'trabajador debe poder ajustar el stock'
-);
+do $$
+declare
+  filas integer;
+begin
+  update public.piezas set stock = stock + 1 where sku = 'SKU-7742';
+  get diagnostics filas = row_count;
+  perform public.test_assert_true(filas = 1, 'trabajador debe poder ajustar el stock');
+end;
+$$;
 
 select public.test_assert_throws(
   'update public.piezas set sku = ''SKU-HACK'' where sku = ''SKU-7742''',
@@ -192,15 +192,15 @@ select public.test_assert_throws(
 );
 
 -- Perfil propio: nombre permitido, rol rechazado.
-select public.test_assert_true(
-  (with actualizado as (
-     update public.perfiles set nombre = 'Trabajador Demo RLS'
-      where id = (select auth.uid())
-      returning 1
-   )
-   select count(*) from actualizado) = 1,
-  'trabajador debe poder cambiar su nombre'
-);
+do $$
+declare
+  filas integer;
+begin
+  update public.perfiles set nombre = 'Trabajador Demo RLS' where id = (select auth.uid());
+  get diagnostics filas = row_count;
+  perform public.test_assert_true(filas = 1, 'trabajador debe poder cambiar su nombre');
+end;
+$$;
 
 select public.test_assert_throws(
   'update public.perfiles set rol = ''owner'' where id = (select auth.uid())',
@@ -217,26 +217,26 @@ select public.test_assert_throws(
 );
 
 -- Confirmar un pedido en proceso: permitido.
-select public.test_assert_true(
-  (with actualizado as (
-     update public.pedidos set estado = 'Confirmado'
-      where codigo = 'BS-2026-098'
-      returning 1
-   )
-   select count(*) from actualizado) = 1,
-  'usuario autenticado debe poder confirmar un pedido'
-);
+do $$
+declare
+  filas integer;
+begin
+  update public.pedidos set estado = 'Confirmado' where codigo = 'BS-2026-098';
+  get diagnostics filas = row_count;
+  perform public.test_assert_true(filas = 1, 'usuario autenticado debe poder confirmar un pedido');
+end;
+$$;
 
 -- Reabrir un pedido confirmado: la política ya no lo permite (0 filas).
-select public.test_assert_true(
-  (with actualizado as (
-     update public.pedidos set estado = 'En proceso'
-      where codigo = 'BS-2026-098'
-      returning 1
-   )
-   select count(*) from actualizado) = 0,
-  'un pedido confirmado no debe reabrirse'
-);
+do $$
+declare
+  filas integer;
+begin
+  update public.pedidos set estado = 'En proceso' where codigo = 'BS-2026-098';
+  get diagnostics filas = row_count;
+  perform public.test_assert_true(filas = 0, 'un pedido confirmado no debe reabrirse');
+end;
+$$;
 
 reset role;
 
@@ -275,15 +275,16 @@ select public.test_assert_true(
 );
 
 -- Editar el nombre de un trabajador: permitido.
-select public.test_assert_true(
-  (with actualizado as (
-     update public.perfiles set nombre = 'Trabajador Demo Manager'
-      where id = current_setting('test.worker1_id')::uuid
-      returning 1
-   )
-   select count(*) from actualizado) = 1,
-  'el gerente debe poder editar a un trabajador'
-);
+do $$
+declare
+  filas integer;
+begin
+  update public.perfiles set nombre = 'Trabajador Demo Manager'
+   where id = current_setting('test.worker1_id')::uuid;
+  get diagnostics filas = row_count;
+  perform public.test_assert_true(filas = 1, 'el gerente debe poder editar a un trabajador');
+end;
+$$;
 
 -- Promover a owner: rechazado.
 select public.test_assert_throws(
@@ -321,13 +322,15 @@ select public.test_assert_true(
   (select count(*) from public.perfiles) = 4,
   'el dueño debe ver todos los perfiles'
 );
-select public.test_assert_true(
-  (with actualizado as (
-     update public.empresa set sector = sector returning 1
-   )
-   select count(*) from actualizado) = 1,
-  'el dueño debe poder editar la empresa'
-);
+do $$
+declare
+  filas integer;
+begin
+  update public.empresa set sector = sector;
+  get diagnostics filas = row_count;
+  perform public.test_assert_true(filas = 1, 'el dueño debe poder editar la empresa');
+end;
+$$;
 
 select public.test_assert_throws(
   'update public.perfiles set rol = ''owner'' '
