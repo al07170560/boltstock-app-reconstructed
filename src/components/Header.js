@@ -53,17 +53,17 @@ const styles = StyleSheet.create({
   },
   brandDot: {
     color: COLORS.success,
-    fontSize: 10,
+    fontSize: 13,
     marginRight: 4,
   },
   brandSubtitle: {
-    fontSize: 10,
+    fontSize: 13,
     fontWeight: 'bold',
     color: COLORS.primary,
     letterSpacing: 0.8,
   },
   headerTitle: {
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: 'bold',
     color: COLORS.textPrimary,
     marginTop: 2,
@@ -80,7 +80,7 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   headerBadgeText: {
-    fontSize: 10,
+    fontSize: 13,
     fontWeight: 'bold',
     color: COLORS.primary,
   },
@@ -93,7 +93,7 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   lockBtnText: {
-    fontSize: 10,
+    fontSize: 13,
     fontWeight: 'bold',
     color: '#475569',
   },

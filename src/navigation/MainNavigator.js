@@ -55,6 +55,7 @@ export default function MainNavigator() {
       <Stack.Screen name="CambiarPIN" component={CambiarPINScreen} />
       <Stack.Screen name="Equipo" component={TeamManagementScreen} />
       <Stack.Screen name="Mantenimiento" component={MaintenanceScreen} />
+      <Stack.Screen name="AnaliticaProduccion" component={ProductionAnalyticsScreen} />
     </Stack.Navigator>
   );
 }

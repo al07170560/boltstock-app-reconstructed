@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { COLORS } from '../constants/colors';
 import { useApp } from '../context/AppContext';
-import { PROVEEDORES_POR_TAMANO } from '../domain/businessRules';
+import { PROVEEDORES_POR_TAMANO, sumarDiasDMY, validarFechaDMY } from '../domain/businessRules';
 
 export default function ModalNuevoPedido({ visible, onClose }) {
   const { maquinas, crearPedido, clasificarPieza } = useApp();
@@ -32,9 +32,20 @@ export default function ModalNuevoPedido({ visible, onClose }) {
     return lista;
   }, [maquinas]);
 
+  const fechaDefault = useMemo(() => sumarDiasDMY(3), []);
   const [codigoIngresado, setCodigoIngresado] = useState(catalogoPiezas[0]?.sku || 'SKU-7742');
   const [cantidad, setCantidad] = useState(10);
   const [tamanoManual, setTamanoManual] = useState('');
+  const [diaLlegada, setDiaLlegada] = useState(fechaDefault.dia);
+  const [mesLlegada, setMesLlegada] = useState(fechaDefault.mes);
+  const [anioLlegada, setAnioLlegada] = useState(fechaDefault.anio);
+
+  const aplicarDiasLlegada = (dias) => {
+    const f = sumarDiasDMY(dias);
+    setDiaLlegada(f.dia);
+    setMesLlegada(f.mes);
+    setAnioLlegada(f.anio);
+  };
 
   // Buscar automáticamente la pieza en cuanto se escribe o selecciona el código
   const piezaDetectada = useMemo(() => {
@@ -71,6 +82,12 @@ export default function ModalNuevoPedido({ visible, onClose }) {
       return;
     }
 
+    const fechaLlegadaValida = validarFechaDMY(diaLlegada, mesLlegada, anioLlegada);
+    if (!fechaLlegadaValida) {
+      Alert.alert('Fecha inválida', 'Ingresa un día, mes y año válidos para la llegada del pedido.');
+      return;
+    }
+
     const skuFinal = codigoIngresado.trim().toUpperCase();
     const nombreFinal = piezaDetectada ? piezaDetectada.nombre : `Pieza Industrial (${skuFinal})`;
 
@@ -79,6 +96,7 @@ export default function ModalNuevoPedido({ visible, onClose }) {
       sku: skuFinal,
       nombre: nombreFinal,
       cantidad,
+      fechaLlegada: fechaLlegadaValida,
     });
     if (!creado) {
       Alert.alert('No se pudo crear el pedido', 'Verifica el tamaño de la pieza, el SKU y la cantidad.');
@@ -87,7 +105,7 @@ export default function ModalNuevoPedido({ visible, onClose }) {
 
     Alert.alert(
       'Orden Creada',
-      `Se ha generado la orden de despacho para:\n\n• Código: ${skuFinal}\n• Nombre: ${nombreFinal}\n• Cantidad: ${cantidad} unidades`,
+      `Se ha generado la orden de despacho para:\n\n• Código: ${skuFinal}\n• Nombre: ${nombreFinal}\n• Cantidad: ${cantidad} unidades\n• Llegada estimada: ${fechaLlegadaValida}`,
       [{ text: 'Aceptar', onPress: onClose }]
     );
   };
@@ -194,6 +212,55 @@ export default function ModalNuevoPedido({ visible, onClose }) {
               ))}
             </View>
             {tamano ? <Text style={styles.providerHint}>Proveedor asignado: {PROVEEDORES_POR_TAMANO[tamano]}</Text> : null}
+
+            {/* 4. Fecha estimada de llegada */}
+            <Text style={styles.label}>FECHA DE LLEGADA (DÍA / MES / AÑO):</Text>
+            <View style={styles.datePresetRow}>
+              {[3, 7, 15].map((dias) => (
+                <TouchableOpacity
+                  key={dias}
+                  style={styles.datePresetBtn}
+                  onPress={() => aplicarDiasLlegada(dias)}
+                >
+                  <Text style={styles.datePresetText}>+{dias} días</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <View style={styles.dateRow}>
+              <View style={styles.dateCol}>
+                <Text style={styles.dateColLabel}>DÍA</Text>
+                <TextInput
+                  style={styles.dateInput}
+                  keyboardType="number-pad"
+                  maxLength={2}
+                  value={diaLlegada}
+                  onChangeText={(v) => setDiaLlegada(v.replace(/\D/g, '').slice(0, 2))}
+                  placeholder="DD"
+                />
+              </View>
+              <View style={styles.dateCol}>
+                <Text style={styles.dateColLabel}>MES</Text>
+                <TextInput
+                  style={styles.dateInput}
+                  keyboardType="number-pad"
+                  maxLength={2}
+                  value={mesLlegada}
+                  onChangeText={(v) => setMesLlegada(v.replace(/\D/g, '').slice(0, 2))}
+                  placeholder="MM"
+                />
+              </View>
+              <View style={[styles.dateCol, { flex: 1.4 }]}>
+                <Text style={styles.dateColLabel}>AÑO</Text>
+                <TextInput
+                  style={styles.dateInput}
+                  keyboardType="number-pad"
+                  maxLength={4}
+                  value={anioLlegada}
+                  onChangeText={(v) => setAnioLlegada(v.replace(/\D/g, '').slice(0, 4))}
+                  placeholder="AAAA"
+                />
+              </View>
+            </View>
 
             {/* Botón Guardar */}
             <TouchableOpacity style={styles.submitBtn} onPress={handleCrear}>
@@ -370,7 +437,33 @@ const styles = StyleSheet.create({
   sizeButtonSelected: { borderColor: COLORS.primary, backgroundColor: '#EEF2FF' },
   sizeText: { color: COLORS.textSecondary, fontSize: 11, fontWeight: '700' },
   sizeTextSelected: { color: COLORS.primary },
-  providerHint: { color: COLORS.primary, fontSize: 11, fontWeight: '700', marginTop: 6 },
+  providerHint: { color: COLORS.primary, fontSize: 13, fontWeight: '700', marginTop: 6 },
+  datePresetRow: { flexDirection: 'row', gap: 8, marginBottom: 8 },
+  datePresetBtn: {
+    flex: 1,
+    borderRadius: 999,
+    backgroundColor: '#EEF2FF',
+    borderWidth: 1,
+    borderColor: '#C7D2FE',
+    paddingVertical: 8,
+    alignItems: 'center',
+  },
+  datePresetText: { color: COLORS.primary, fontSize: 13, fontWeight: '700' },
+  dateRow: { flexDirection: 'row', gap: 8 },
+  dateCol: { flex: 1 },
+  dateColLabel: { fontSize: 11, fontWeight: '700', color: COLORS.textSecondary, marginBottom: 4 },
+  dateInput: {
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 8,
+    fontSize: 16,
+    fontWeight: 'bold',
+    color: COLORS.textPrimary,
+    backgroundColor: '#F8FAFC',
+    textAlign: 'center',
+  },
   submitBtn: {
     backgroundColor: COLORS.primary,
     paddingVertical: 14,

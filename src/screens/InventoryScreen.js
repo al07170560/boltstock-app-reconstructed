@@ -113,8 +113,8 @@ export default function InventoryScreen({ navigation, route }) {
           <View style={styles.categoryFilters}>
             {categoriasMerma.map((categoria) => {
               const activa = categoriaActiva === categoria;
-              const etiqueta = categoria === 'fueraDeMedida' ? 'Fuera de medida'
-                : categoria === 'incompletas' ? 'Incompletas' : 'Rotas / dañadas';
+              const etiqueta = categoria === 'fueraDeMedida' ? 'Medidas incorrectas o tolerancia'
+                : categoria === 'incompletas' ? 'Faltantes o incompletos' : 'Rotas o dañadas';
               return (
                 <TouchableOpacity
                   accessibilityRole="button"

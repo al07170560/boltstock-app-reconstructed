@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const {
   normalizarEstadoPedido,
   CATEGORIAS_MERMA,
+  MAX_PLANTAS,
   puedeAdministrarEquipo,
   puedeCrearGerentes,
   puedeVerCostos,
@@ -13,6 +14,9 @@ const {
   autenticarTrabajador,
   resumirMantenimientos,
   crearRegistroMerma,
+  agregarPlanta,
+  actualizarPlanta,
+  eliminarPlanta,
 } = require('./businessRules');
 
 test('limits financial views to supervisors and manager creation to the owner', () => {
@@ -199,4 +203,32 @@ test('rejects invalid merma categories, quantities, and missing reasons', () => 
   assert.equal(crearRegistroMerma({ ...base, categoria: 'otra' }).exito, false);
   assert.equal(crearRegistroMerma({ ...base, categoria: 'rotas', cantidad: '0' }).exito, false);
   assert.equal(crearRegistroMerma({ ...base, categoria: 'rotas', causa: ' ' }).exito, false);
+});
+
+test('enforces a maximum of 3 plants per company and at least 1 active plant', () => {
+  assert.equal(MAX_PLANTAS, 3);
+  let plantas = [{ id: 'p1', nombre: 'Planta 1', codigo: 'PLT-01', terminal: 'TERM-01' }];
+
+  const p2 = agregarPlanta({ plantas, nombre: 'Planta 2', codigo: 'PLT-02' });
+  assert.equal(p2.exito, true);
+  plantas = p2.plantasActualizadas;
+
+  const p3 = agregarPlanta({ plantas, nombre: 'Planta 3', codigo: 'PLT-03' });
+  assert.equal(p3.exito, true);
+  plantas = p3.plantasActualizadas;
+  assert.equal(plantas.length, 3);
+
+  const p4 = agregarPlanta({ plantas, nombre: 'Planta 4' });
+  assert.equal(p4.exito, false);
+
+  const edit = actualizarPlanta({ plantas, id: 'p1', nombre: 'Planta Norte', codigo: 'PLT-N' });
+  assert.equal(edit.exito, true);
+  assert.equal(edit.plantasActualizadas[0].nombre, 'Planta Norte');
+
+  const del1 = eliminarPlanta({ plantas, id: p2.planta.id });
+  assert.equal(del1.exito, true);
+  const del2 = eliminarPlanta({ plantas: del1.plantasActualizadas, id: p3.planta.id });
+  assert.equal(del2.exito, true);
+  const delLast = eliminarPlanta({ plantas: del2.plantasActualizadas, id: 'p1' });
+  assert.equal(delLast.exito, false);
 });

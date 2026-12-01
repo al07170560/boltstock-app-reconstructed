@@ -159,11 +159,6 @@ export default function HomeScreen({ navigation }) {
             <Text style={styles.bottomNavButtonText}>Cambiar credenciales del dueño</Text>
           </TouchableOpacity>
         )}
-        {['owner', 'manager'].includes(usuarioActual?.rol) && (
-          <TouchableOpacity style={styles.bottomNavButton} onPress={() => navigation.navigate('AnaliticaProduccion')}>
-            <Text style={styles.bottomNavButtonText}>Costos y producción (supervisión)</Text>
-          </TouchableOpacity>
-        )}
       </ScrollView>
     </SafeAreaView>
   );

@@ -23,8 +23,8 @@ export default function TeamManagementScreen({ navigation }) {
     );
   }
 
-  const guardar = () => {
-    const result = crearUsuarioEquipo({ nombre, rol, pin, usuario, clave });
+  const guardar = async () => {
+    const result = await crearUsuarioEquipo({ nombre, rol, pin, usuario, clave });
     if (!result.exito) {
       setError(result.mensaje);
       return;

@@ -5,6 +5,7 @@ const PROVEEDORES_POR_TAMANO = {
 };
 
 const CATEGORIAS_MERMA = ['rotas', 'fueraDeMedida', 'incompletas'];
+const MAX_PLANTAS = 3;
 
 function puedeVerCostos(rol) {
   return rol === 'owner' || rol === 'manager';
@@ -169,9 +170,108 @@ function crearRegistroMerma({
   };
 }
 
+function agregarPlanta({ plantas, nombre, codigo, terminal }) {
+  const lista = Array.isArray(plantas) ? plantas : [];
+  if (lista.length >= MAX_PLANTAS) {
+    return { exito: false, mensaje: `Solo se permiten máximo ${MAX_PLANTAS} plantas por empresa.` };
+  }
+  const nombreLimpio = typeof nombre === 'string' ? nombre.trim() : '';
+  if (!nombreLimpio) {
+    return { exito: false, mensaje: 'Ingresa el nombre o ubicación de la planta.' };
+  }
+  const indice = lista.length + 1;
+  const codigoLimpio = typeof codigo === 'string' && codigo.trim()
+    ? codigo.trim().toUpperCase()
+    : `PLT-0${indice}`;
+  const terminalLimpia = typeof terminal === 'string' && terminal.trim()
+    ? terminal.trim().toUpperCase()
+    : `TERM-0${indice}`;
+
+  const planta = {
+    id: `planta-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    nombre: nombreLimpio,
+    codigo: codigoLimpio,
+    terminal: terminalLimpia,
+  };
+  return { exito: true, planta, plantasActualizadas: [...lista, planta] };
+}
+
+function actualizarPlanta({ plantas, id, nombre, codigo }) {
+  const lista = Array.isArray(plantas) ? plantas : [];
+  const nombreLimpio = typeof nombre === 'string' ? nombre.trim() : '';
+  if (!nombreLimpio) {
+    return { exito: false, mensaje: 'El nombre de la planta no puede estar vacío.' };
+  }
+  const existe = lista.some((p) => p.id === id);
+  if (!existe) {
+    return { exito: false, mensaje: 'No se encontró la planta a actualizar.' };
+  }
+  const plantasActualizadas = lista.map((p) => (
+    p.id === id
+      ? {
+          ...p,
+          nombre: nombreLimpio,
+          codigo: typeof codigo === 'string' && codigo.trim() ? codigo.trim().toUpperCase() : p.codigo,
+        }
+      : p
+  ));
+  return { exito: true, plantasActualizadas };
+}
+
+function eliminarPlanta({ plantas, id }) {
+  const lista = Array.isArray(plantas) ? plantas : [];
+  if (lista.length <= 1) {
+    return { exito: false, mensaje: 'Debe existir al menos una planta activa en la empresa.' };
+  }
+  const plantasActualizadas = lista.filter((p) => p.id !== id);
+  if (plantasActualizadas.length === lista.length) {
+    return { exito: false, mensaje: 'No se encontró la planta seleccionada.' };
+  }
+  return { exito: true, plantasActualizadas };
+}
+
+function formatearFechaDMY(fecha = new Date()) {
+  if (typeof fecha === 'string' && /^\d{2}\/\d{2}\/\d{4}$/.test(fecha.trim())) {
+    return fecha.trim();
+  }
+  const d = fecha instanceof Date ? fecha : new Date(fecha);
+  if (Number.isNaN(d.getTime())) return '';
+  const dia = String(d.getDate()).padStart(2, '0');
+  const mes = String(d.getMonth() + 1).padStart(2, '0');
+  const anio = String(d.getFullYear());
+  return `${dia}/${mes}/${anio}`;
+}
+
+function sumarDiasDMY(dias = 3, base = new Date()) {
+  const d = new Date(base.getTime());
+  d.setDate(d.getDate() + (Number(dias) || 0));
+  const dia = String(d.getDate()).padStart(2, '0');
+  const mes = String(d.getMonth() + 1).padStart(2, '0');
+  const anio = String(d.getFullYear());
+  return { dia, mes, anio, texto: `${dia}/${mes}/${anio}` };
+}
+
+function validarFechaDMY(dia, mes, anio) {
+  const d = Number(dia);
+  const m = Number(mes);
+  const y = Number(anio);
+  if (!Number.isInteger(d) || !Number.isInteger(m) || !Number.isInteger(y)) return null;
+  if (y < 2024 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return null;
+  const testDate = new Date(y, m - 1, d);
+  if (
+    testDate.getFullYear() !== y
+    || testDate.getMonth() !== m - 1
+    || testDate.getDate() !== d
+  ) {
+    return null;
+  }
+  return `${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}/${y}`;
+}
+
 module.exports = {
   PROVEEDORES_POR_TAMANO,
   CATEGORIAS_MERMA,
+  MAX_PLANTAS,
   puedeAdministrarEquipo,
   puedeCrearGerentes,
   puedeVerCostos,
@@ -184,4 +284,10 @@ module.exports = {
   normalizarEstadoPedido,
   resumirMantenimientos,
   crearRegistroMerma,
+  agregarPlanta,
+  actualizarPlanta,
+  eliminarPlanta,
+  formatearFechaDMY,
+  sumarDiasDMY,
+  validarFechaDMY,
 };

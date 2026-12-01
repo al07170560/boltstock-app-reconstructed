@@ -1,31 +1,40 @@
 // BoltStock Industrial - Datos Iniciales
 
-export const EMPRESAS_DISPONIBLES = [
+export const EMPRESA_INICIAL = {
+  id: 'emp-principal',
+  nombre: 'Confecciones del Norte S.A.',
+  sector: 'Manufactura e Industria',
+};
+
+export const PLANTAS_INICIALES = [
   {
-    id: 'emp1',
-    nombre: 'Confecciones del Norte S.A.',
-    sector: 'Textil e Indumentaria',
-    planta: 'Planta Industrial Norte (Nogales)',
-    codigo: 'EMP-TXT-01',
-    terminal: 'TERM-01-NOG'
+    id: 'planta-1',
+    nombre: 'Planta Industrial Norte (Nogales)',
+    codigo: 'PLT-01-NOG',
+    terminal: 'TERM-01-NOG',
   },
   {
-    id: 'emp2',
-    nombre: 'Metalmecánica Automotriz Precision',
-    sector: 'Autopartes y Maquinado CNC',
-    planta: 'Planta Bajío (Querétaro)',
-    codigo: 'EMP-CNC-04',
-    terminal: 'TERM-04-QRO'
+    id: 'planta-2',
+    nombre: 'Planta Bajío (Querétaro)',
+    codigo: 'PLT-02-QRO',
+    terminal: 'TERM-02-QRO',
   },
   {
-    id: 'emp3',
-    nombre: 'Empaques y Logística Industrial',
-    sector: 'Plegado y Corte Láser',
-    planta: 'Parque Industrial Tecnológico',
-    codigo: 'EMP-LSR-09',
-    terminal: 'TERM-09-TEC'
-  }
+    id: 'planta-3',
+    nombre: 'Parque Industrial Tecnológico',
+    codigo: 'PLT-03-TEC',
+    terminal: 'TERM-03-TEC',
+  },
 ];
+
+export const EMPRESAS_DISPONIBLES = PLANTAS_INICIALES.map((planta) => ({
+  id: planta.id,
+  nombre: EMPRESA_INICIAL.nombre,
+  sector: EMPRESA_INICIAL.sector,
+  planta: planta.nombre,
+  codigo: planta.codigo,
+  terminal: planta.terminal,
+}));
 
 export const MAQUINAS_INICIALES = [
   {
@@ -95,7 +104,8 @@ export const PEDIDOS_INICIALES = [
   {
     id: 'ped-1',
     codigo: 'BS-2026-098',
-    fecha: '14 Nov 2026',
+    fecha: '14/11/2026',
+    fechaLlegada: '29/11/2026',
     estado: 'En proceso',
     proveedor: 'Juki Industrial Spares Co.',
     items: [
@@ -106,7 +116,8 @@ export const PEDIDOS_INICIALES = [
   {
     id: 'ped-2',
     codigo: 'BS-2026-104',
-    fecha: '15 Nov 2026',
+    fecha: '15/11/2026',
+    fechaLlegada: '30/11/2026',
     estado: 'En proceso',
     proveedor: 'Optics & Laser Components Ltd.',
     items: [
@@ -117,7 +128,9 @@ export const PEDIDOS_INICIALES = [
   {
     id: 'ped-3',
     codigo: 'BS-2026-089',
-    fecha: '08 Nov 2026',
+    fecha: '08/11/2026',
+    fechaLlegada: '12/11/2026',
+    fechaRecepcion: '12/11/2026',
     estado: 'Confirmado',
     proveedor: 'CNC Tooling Precision',
     items: [

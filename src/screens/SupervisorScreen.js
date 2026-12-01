@@ -48,13 +48,13 @@ export default function SupervisorScreen({ navigation }) {
     );
   }
 
-  const handleValidar = () => {
+  const handleValidar = async () => {
     if (!usuario.trim() || !clave.trim()) {
       setError('Completa los dos campos para continuar.');
       return;
     }
 
-    if (validarCredencialesAdmin(usuario, clave)) {
+    if (await validarCredencialesAdmin(usuario, clave)) {
       setError('');
       setIntentos(0);
       navigation.navigate('CambiarPIN');

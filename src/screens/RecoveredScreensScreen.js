@@ -5,20 +5,28 @@ import {
   StatusBar,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { COLORS } from '../constants/colors';
 import { useApp } from '../context/AppContext';
-import { normalizarEstadoPedido } from '../domain/businessRules';
+import { normalizarEstadoPedido, puedeVerCostos } from '../domain/businessRules';
 import ModalNuevoPedido from '../components/ModalNuevoPedido';
+import ProductionAnalyticsScreen from './ProductionAnalyticsScreen';
 
-const TABS = [
+const BASE_TABS = [
   { id: 'Inicio', label: 'Inicio', icon: '⌂' },
   { id: 'Inventario', label: 'Inventario', icon: '▤' },
   { id: 'Pedidos', label: 'Pedidos', icon: '▣' },
 ];
+
+const WASTE_CATEGORY_LABELS = {
+  fueraDeMedida: 'Medidas incorrectas o tolerancia',
+  rotas: 'Piezas rotas o dañadas',
+  incompletas: 'Faltantes o paquetes incompletos',
+};
 
 function ActionButton({ label, onPress, variant = 'secondary', disabled = false, compact = false }) {
   return (
@@ -39,14 +47,29 @@ function ActionButton({ label, onPress, variant = 'secondary', disabled = false,
   );
 }
 
-function MetricCard({ label, value, detail, accent = COLORS.primary }) {
-  return (
-    <View style={styles.metricCard}>
+function MetricCard({ label, value, detail, accent = COLORS.primary, onPress }) {
+  const content = (
+    <>
       <Text style={styles.metricLabel}>{label}</Text>
       <Text style={[styles.metricValue, { color: accent }]}>{value}</Text>
       {!!detail && <Text style={styles.metricDetail}>{detail}</Text>}
-    </View>
+    </>
   );
+
+  if (onPress) {
+    return (
+      <TouchableOpacity
+        accessibilityRole="button"
+        activeOpacity={0.78}
+        onPress={onPress}
+        style={styles.metricCard}
+      >
+        {content}
+      </TouchableOpacity>
+    );
+  }
+
+  return <View style={styles.metricCard}>{content}</View>;
 }
 
 function SectionHeading({ children, action, onAction }) {
@@ -67,23 +90,64 @@ export default function RecoveredScreensScreen({ navigation }) {
     empresaSeleccionada,
     maquinas,
     pedidos,
+    piezasPerdidas,
+    categoriasMerma,
     mantenimientos,
     usuarioActual,
     recibirPedido,
     cancelarPedido,
+    registrarMerma,
     cerrarSesion,
     metricas,
   } = useApp();
 
   const [activeTab, setActiveTab] = useState('Inicio');
   const [inventoryMode, setInventoryMode] = useState('stock');
+  const [stockFilter, setStockFilter] = useState('all');
+  const [stockPage, setStockPage] = useState(0);
   const [orderFilter, setOrderFilter] = useState('En proceso');
   const [selectedMachineId, setSelectedMachineId] = useState(null);
   const [orderVisible, setOrderVisible] = useState(false);
+  const [wasteSubTab, setWasteSubTab] = useState('register');
+  const [wasteMachineId, setWasteMachineId] = useState(null);
+  const [wastePage, setWastePage] = useState(0);
+  const [maintenancePage, setMaintenancePage] = useState(0);
+  const [wasteCategory, setWasteCategory] = useState('fueraDeMedida');
+  const [wastePartKey, setWastePartKey] = useState('');
+  const [wasteQuantity, setWasteQuantity] = useState('');
+  const [wasteReason, setWasteReason] = useState('');
+  const [savingWaste, setSavingWaste] = useState(false);
+
+  const tabsVisibles = useMemo(() => (
+    puedeVerCostos(usuarioActual?.rol)
+      ? [...BASE_TABS, { id: 'Costos', label: 'Costos', icon: '$' }]
+      : BASE_TABS
+  ), [usuarioActual?.rol]);
 
   const selectedMachine = maquinas.find((machine) => machine.id === selectedMachineId)
     || maquinas[0]
     || null;
+
+  const selectedWasteMachine = maquinas.find((machine) => machine.id === wasteMachineId)
+    || maquinas[0]
+    || null;
+
+  const wasteMachineParts = useMemo(
+    () => (selectedWasteMachine?.piezas || []).map((part) => ({
+      ...part,
+      maquinaId: selectedWasteMachine.id,
+      maquinaNombre: selectedWasteMachine.nombre,
+      maquinaTag: selectedWasteMachine.tag,
+    })),
+    [selectedWasteMachine]
+  );
+
+  const selectedWastePart = wasteMachineParts.find((part) => `${part.maquinaId}:${part.id}` === wastePartKey)
+    || wasteMachineParts[0]
+    || null;
+
+  const activeWasteGroup = piezasPerdidas?.[wasteCategory];
+  const wasteRecords = Array.isArray(activeWasteGroup?.detalle) ? activeWasteGroup.detalle : [];
 
   const orderSummary = useMemo(() => {
     const skus = new Set();
@@ -108,7 +172,36 @@ export default function RecoveredScreensScreen({ navigation }) {
     ? 'Inventario'
     : activeTab === 'Pedidos'
       ? 'Pedidos y Despacho'
-      : 'Inicio';
+      : activeTab === 'Costos'
+        ? 'Costos y Producción'
+        : 'Inicio';
+
+  const saveWaste = async () => {
+    if (savingWaste) return;
+    if (!selectedWastePart) {
+      Alert.alert('No hay piezas disponibles', 'Agrega piezas al inventario antes de registrar merma.');
+      return;
+    }
+    setSavingWaste(true);
+    try {
+      const result = await registrarMerma({
+        categoria: wasteCategory,
+        maquinaId: selectedWastePart.maquinaId,
+        piezaId: selectedWastePart.id,
+        cantidad: wasteQuantity,
+        causa: wasteReason,
+      });
+      if (!result.exito) {
+        Alert.alert('No se pudo guardar', result.mensaje);
+        return;
+      }
+      setWasteQuantity('');
+      setWasteReason('');
+      Alert.alert('Merma registrada', 'El registro quedó guardado en la categoría seleccionada.');
+    } finally {
+      setSavingWaste(false);
+    }
+  };
 
   const confirmReceipt = (order) => {
     Alert.alert(
@@ -161,23 +254,52 @@ export default function RecoveredScreensScreen({ navigation }) {
         </Text>
       </TouchableOpacity>
 
-      <SectionHeading>RESUMEN DE OPERACIÓN</SectionHeading>
+      <SectionHeading
+        action="VER INVENTARIO  ›"
+        onAction={() => {
+          setInventoryMode('stock');
+          setActiveTab('Inventario');
+        }}
+      >
+        RESUMEN DE OPERACIÓN
+      </SectionHeading>
       <View style={styles.summaryRow}>
         <MetricCard
           label="STOCK TOTAL"
           value={metricas.totalStockUnidades.toLocaleString('es-MX')}
           detail="unidades"
+          onPress={() => {
+            setInventoryMode('stock');
+            setActiveTab('Inventario');
+          }}
+        />
+        <MetricCard
+          label="MERMA TOTAL"
+          value={metricas.totalMermaRegistrada}
+          detail="piezas"
+          accent={COLORS.danger}
+          onPress={() => {
+            setInventoryMode('waste');
+            setActiveTab('Inventario');
+          }}
         />
         <MetricCard
           label="PEDIDOS ACTIVOS"
           value={metricas.ordenesEnTransito}
           detail="en proceso"
+          onPress={() => {
+            setOrderFilter('En proceso');
+            setActiveTab('Pedidos');
+          }}
         />
       </View>
 
       <SectionHeading
         action="VER INVENTARIO  ›"
-        onAction={() => setActiveTab('Inventario')}
+        onAction={() => {
+          setInventoryMode('stock');
+          setActiveTab('Inventario');
+        }}
       >
         ESTADO TALLER Y PLANTA
       </SectionHeading>
@@ -187,12 +309,23 @@ export default function RecoveredScreensScreen({ navigation }) {
           value={metricas.piezasCriticasCount}
           detail="bajo stock"
           accent={COLORS.danger}
+          onPress={() => {
+            if (criticalParts[0]?.machine?.id) {
+              setSelectedMachineId(criticalParts[0].machine.id);
+            }
+            setInventoryMode('stock');
+            setActiveTab('Inventario');
+          }}
         />
         <MetricCard
           label="EQUIPOS"
           value={maquinas.length}
           detail="registrados"
           accent="#B7791F"
+          onPress={() => {
+            setInventoryMode('stock');
+            setActiveTab('Inventario');
+          }}
         />
       </View>
 
@@ -229,9 +362,6 @@ export default function RecoveredScreensScreen({ navigation }) {
         {usuarioActual?.rol === 'owner' && (
           <ActionButton label="Credenciales del dueño" onPress={() => navigation.navigate('Supervisor')} variant="tint" />
         )}
-        {['owner', 'manager'].includes(usuarioActual?.rol) && (
-          <ActionButton label="Costos y producción" onPress={() => navigation.navigate('AnaliticaProduccion')} variant="tint" />
-        )}
         <ActionButton
           label="Cambiar planta industrial"
           onPress={() => navigation.navigate('AppTabs', { screen: 'Empresa' })}
@@ -241,118 +371,424 @@ export default function RecoveredScreensScreen({ navigation }) {
     </>
   );
 
-  const renderInventory = () => (
-    <>
-      <View style={styles.segmentedControl}>
-        <TouchableOpacity
-          accessibilityRole="button"
-          accessibilityState={{ selected: inventoryMode === 'stock' }}
-          onPress={() => setInventoryMode('stock')}
-          style={[styles.segment, inventoryMode === 'stock' && styles.segmentSelected]}
-        >
-          <Text style={[styles.segmentText, inventoryMode === 'stock' && styles.segmentTextSelected]}>
-            Maquinaria y Stock
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          accessibilityRole="button"
-          accessibilityState={{ selected: inventoryMode === 'maintenance' }}
-          onPress={() => setInventoryMode('maintenance')}
-          style={[styles.segment, inventoryMode === 'maintenance' && styles.segmentSelected]}
-        >
-          <Text style={[styles.segmentText, inventoryMode === 'maintenance' && styles.segmentTextSelected]}>
-            Mantenimiento ({mantenimientos.length})
-          </Text>
-        </TouchableOpacity>
-      </View>
+  const renderInventory = () => {
+    const machineParts = selectedMachine?.piezas || [];
+    const criticalCount = machineParts.filter((p) => p.stock <= p.stockMinimo).length;
+    const normalCount = machineParts.length - criticalCount;
+    const filteredParts = machineParts.filter((p) => {
+      if (stockFilter === 'critical') return p.stock <= p.stockMinimo;
+      if (stockFilter === 'normal') return p.stock > p.stockMinimo;
+      return true;
+    });
+    const STOCK_PAGE_SIZE = 2;
+    const totalStockPages = Math.max(1, Math.ceil(filteredParts.length / STOCK_PAGE_SIZE));
+    const safeStockPage = Math.min(stockPage, totalStockPages - 1);
+    const pagedParts = filteredParts.slice(
+      safeStockPage * STOCK_PAGE_SIZE,
+      safeStockPage * STOCK_PAGE_SIZE + STOCK_PAGE_SIZE
+    );
 
-      {inventoryMode === 'stock' ? (
-        <>
-          <View style={styles.moduleCard}>
-            <Text style={styles.cardEyebrow}>MÓDULO OPERATIVO</Text>
-            <Text style={styles.moduleTitle}>
-              {selectedMachine?.tag || 'Inventario de Planta'}
-            </Text>
-            <Text style={styles.moduleCount}>
-              {selectedMachine?.piezas.length || 0} REPUESTOS
-            </Text>
-          </View>
+    const WASTE_PAGE_SIZE = 3;
+    const totalWastePages = Math.max(1, Math.ceil(wasteRecords.length / WASTE_PAGE_SIZE));
+    const safeWastePage = Math.min(wastePage, totalWastePages - 1);
+    const pagedWasteRecords = wasteRecords.slice(
+      safeWastePage * WASTE_PAGE_SIZE,
+      safeWastePage * WASTE_PAGE_SIZE + WASTE_PAGE_SIZE
+    );
 
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.machinePicker}
+    const MAINT_PAGE_SIZE = 3;
+    const totalMaintPages = Math.max(1, Math.ceil(mantenimientos.length / MAINT_PAGE_SIZE));
+    const safeMaintPage = Math.min(maintenancePage, totalMaintPages - 1);
+    const pagedMaint = mantenimientos.slice(
+      safeMaintPage * MAINT_PAGE_SIZE,
+      safeMaintPage * MAINT_PAGE_SIZE + MAINT_PAGE_SIZE
+    );
+
+    return (
+      <>
+        <View style={styles.segmentedControl}>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityState={{ selected: inventoryMode === 'stock' }}
+            onPress={() => setInventoryMode('stock')}
+            style={[styles.segment, inventoryMode === 'stock' && styles.segmentSelected]}
           >
-            {maquinas.map((machine) => {
-              const isSelected = machine.id === selectedMachine?.id;
-              return (
-                <TouchableOpacity
-                  key={machine.id}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: isSelected }}
-                  onPress={() => setSelectedMachineId(machine.id)}
-                  style={[styles.machineChip, isSelected && styles.machineChipSelected]}
-                >
-                  <Text style={[styles.machineChipText, isSelected && styles.machineChipTextSelected]}>
-                    {machine.tag}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
+            <Text style={[styles.segmentText, inventoryMode === 'stock' && styles.segmentTextSelected]}>
+              Stock
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityState={{ selected: inventoryMode === 'waste' }}
+            onPress={() => setInventoryMode('waste')}
+            style={[styles.segment, inventoryMode === 'waste' && styles.segmentSelected]}
+          >
+            <Text style={[styles.segmentText, inventoryMode === 'waste' && styles.segmentTextSelected]}>
+              Merma ({metricas.totalMermaRegistrada})
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityState={{ selected: inventoryMode === 'maintenance' }}
+            onPress={() => setInventoryMode('maintenance')}
+            style={[styles.segment, inventoryMode === 'maintenance' && styles.segmentSelected]}
+          >
+            <Text style={[styles.segmentText, inventoryMode === 'maintenance' && styles.segmentTextSelected]}>
+              Mant. ({mantenimientos.length})
+            </Text>
+          </TouchableOpacity>
+        </View>
 
-          {!!selectedMachine && (
-            <View style={styles.machineSummary}>
-              <Text style={styles.machineSummaryTag}>{selectedMachine.tag}</Text>
-              <Text style={styles.machineSummaryName}>{selectedMachine.nombre}</Text>
-              <Text style={styles.machineSummaryDetails}>{selectedMachine.detalles}</Text>
+        {inventoryMode === 'stock' ? (
+          <>
+            <View style={styles.compactRowWrap}>
+              {maquinas.map((machine) => {
+                const isSelected = machine.id === selectedMachine?.id;
+                return (
+                  <TouchableOpacity
+                    key={machine.id}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: isSelected }}
+                    onPress={() => {
+                      setSelectedMachineId(machine.id);
+                      setStockPage(0);
+                    }}
+                    style={[styles.compactPillBtn, isSelected && styles.compactPillBtnSelected]}
+                  >
+                    <Text style={[styles.compactPillText, isSelected && styles.compactPillTextSelected]}>
+                      {machine.tag}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
             </View>
-          )}
 
-          <SectionHeading>REPUESTOS Y NIVELES DE STOCK</SectionHeading>
+            {!!selectedMachine && (
+              <View style={styles.compactMachineBar}>
+                <View style={styles.flexOne}>
+                  <Text style={styles.compactMachineName} numberOfLines={1}>{selectedMachine.nombre}</Text>
+                  <Text style={styles.compactMachineMeta} numberOfLines={1}>{selectedMachine.detalles}</Text>
+                </View>
+                <Text style={styles.compactCountBadge}>{machineParts.length} SKUs</Text>
+              </View>
+            )}
 
-          {selectedMachine?.piezas.map((piece) => {
-            const isCritical = piece.stock <= piece.stockMinimo;
-            return (
-              <View key={piece.id} style={styles.partCard}>
-                <View style={styles.partHeader}>
-                  <Text style={styles.skuBadge}>{piece.sku}</Text>
-                  <Text style={[styles.stockStatus, isCritical && styles.stockStatusLow]}>
-                    {isCritical ? '● BAJO STOCK' : '✓ NORMAL'}
+            <View style={styles.compactRowWrap}>
+              {[
+                { id: 'all', label: `Todas (${machineParts.length})` },
+                { id: 'critical', label: `Críticas (${criticalCount})` },
+                { id: 'normal', label: `Normal (${normalCount})` },
+              ].map((item) => {
+                const selected = stockFilter === item.id;
+                return (
+                  <TouchableOpacity
+                    key={item.id}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    onPress={() => {
+                      setStockFilter(item.id);
+                      setStockPage(0);
+                    }}
+                    style={[styles.filterPillSmall, selected && styles.filterPillSmallSelected]}
+                  >
+                    <Text style={[styles.filterPillSmallText, selected && styles.filterPillSmallTextSelected]}>
+                      {item.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            {pagedParts.map((piece) => {
+              const isCritical = piece.stock <= piece.stockMinimo;
+              return (
+                <View key={piece.id} style={styles.compactPartCard}>
+                  <View style={styles.partHeader}>
+                    <Text style={styles.skuBadge}>{piece.sku}</Text>
+                    <Text style={[styles.stockStatus, isCritical && styles.stockStatusLow]}>
+                      {isCritical ? '● BAJO STOCK' : '✓ NORMAL'}
+                    </Text>
+                  </View>
+                  <Text style={styles.compactPartName}>{piece.nombre}</Text>
+                  <Text style={styles.partStock}>
+                    Stock: <Text style={styles.partStockValue}>{piece.stock} {piece.unidad}</Text>
+                    <Text style={styles.partMinimum}>  ·  Mínimo: {piece.stockMinimo}</Text>
                   </Text>
                 </View>
-                <Text style={styles.partName}>{piece.nombre}</Text>
-                <Text style={styles.partStock}>
-                  Stock: <Text style={styles.partStockValue}>{piece.stock} {piece.unidad}</Text>
-                  <Text style={styles.partMinimum}>  ·  Mínimo: {piece.stockMinimo}</Text>
-                </Text>
+              );
+            })}
+
+            {filteredParts.length === 0 && (
+              <Text style={styles.mutedBody}>No hay piezas en esta categoría.</Text>
+            )}
+
+            {totalStockPages > 1 && (
+              <View style={styles.pagerRow}>
+                <TouchableOpacity
+                  disabled={safeStockPage === 0}
+                  onPress={() => setStockPage((p) => Math.max(0, p - 1))}
+                  style={[styles.pagerBtn, safeStockPage === 0 && styles.pagerBtnDisabled]}
+                >
+                  <Text style={styles.pagerBtnText}>‹ Anterior</Text>
+                </TouchableOpacity>
+                <Text style={styles.pagerInfo}>{safeStockPage + 1} / {totalStockPages}</Text>
+                <TouchableOpacity
+                  disabled={safeStockPage >= totalStockPages - 1}
+                  onPress={() => setStockPage((p) => Math.min(totalStockPages - 1, p + 1))}
+                  style={[styles.pagerBtn, safeStockPage >= totalStockPages - 1 && styles.pagerBtnDisabled]}
+                >
+                  <Text style={styles.pagerBtnText}>Siguiente ›</Text>
+                </TouchableOpacity>
               </View>
-            );
-          })}
-        </>
-      ) : (
-        <>
-          <View style={styles.whiteCard}>
-            <Text style={styles.cardEyebrow}>RETIROS Y CAMBIOS DE PIEZAS</Text>
-            <Text style={styles.mutedBody}>Los retiros de inventario se documentan al registrar un mantenimiento, junto con tiempo detenido y piezas de producción perdidas.</Text>
-          </View>
-          <ActionButton
-            label="+ Registrar mantenimiento"
-            onPress={() => navigation.navigate('Mantenimiento')}
-            variant="primary"
-          />
-          {mantenimientos.map((record) => (
-            <View key={record.id} style={styles.orderCard}>
-              <Text style={styles.orderCode}>{record.maquinaTag} · {record.causa}</Text>
-              <Text style={styles.orderSupplier}>{new Date(record.fecha).toLocaleDateString('es-MX')} · {record.horasDetenidas} h detenido</Text>
-              <Text style={styles.orderSupplier}>{record.pieza ? `${record.cantidadReemplazada} × ${record.pieza}` : 'Sin retiro de piezas'} · {record.piezasPerdidas} piezas de producción perdidas</Text>
+            )}
+          </>
+        ) : inventoryMode === 'waste' ? (
+          <>
+            <View style={styles.compactRowWrap}>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityState={{ selected: wasteSubTab === 'register' }}
+                onPress={() => setWasteSubTab('register')}
+                style={[styles.subTabBtn, wasteSubTab === 'register' && styles.subTabBtnSelected]}
+              >
+                <Text style={[styles.subTabText, wasteSubTab === 'register' && styles.subTabTextSelected]}>
+                  + Registrar merma
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityState={{ selected: wasteSubTab === 'history' }}
+                onPress={() => setWasteSubTab('history')}
+                style={[styles.subTabBtn, wasteSubTab === 'history' && styles.subTabBtnSelected]}
+              >
+                <Text style={[styles.subTabText, wasteSubTab === 'history' && styles.subTabTextSelected]}>
+                  Historial ({metricas.totalMermaRegistrada})
+                </Text>
+              </TouchableOpacity>
             </View>
-          ))}
-          {mantenimientos.length === 0 && <Text style={styles.mutedBody}>Sin registros de mantenimiento.</Text>}
-        </>
-      )}
-    </>
-  );
+
+            {wasteSubTab === 'register' ? (
+              <View style={styles.whiteCard}>
+                <Text style={styles.cardEyebrowCompact}>1. CATEGORÍA</Text>
+                <View style={styles.wasteCategoryRow}>
+                  {categoriasMerma.map((cat) => {
+                    const selected = wasteCategory === cat;
+                    return (
+                      <TouchableOpacity
+                        key={cat}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected }}
+                        onPress={() => setWasteCategory(cat)}
+                        style={[styles.wasteCategoryPill, selected && styles.wasteCategoryPillSelected]}
+                      >
+                        <Text style={[styles.wasteCategoryText, selected && styles.wasteCategoryTextSelected]}>
+                          {WASTE_CATEGORY_LABELS[cat] || cat}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                <Text style={styles.formFieldLabelCompact}>2. MÁQUINA Y PIEZA</Text>
+                <View style={styles.compactRowWrap}>
+                  {maquinas.map((machine) => {
+                    const selected = selectedWasteMachine?.id === machine.id;
+                    return (
+                      <TouchableOpacity
+                        key={machine.id}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected }}
+                        onPress={() => {
+                          setWasteMachineId(machine.id);
+                          setWastePartKey('');
+                        }}
+                        style={[styles.filterPillSmall, selected && styles.filterPillSmallSelected]}
+                      >
+                        <Text style={[styles.filterPillSmallText, selected && styles.filterPillSmallTextSelected]}>
+                          {machine.tag}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                <View style={styles.compactRowWrap}>
+                  {wasteMachineParts.map((part) => {
+                    const isSelected = selectedWastePart?.maquinaId === part.maquinaId
+                      && selectedWastePart?.id === part.id;
+                    return (
+                      <TouchableOpacity
+                        key={`${part.maquinaId}-${part.id}`}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: isSelected }}
+                        onPress={() => setWastePartKey(`${part.maquinaId}:${part.id}`)}
+                        style={[styles.wastePartPill, isSelected && styles.wastePartPillSelected]}
+                      >
+                        <Text
+                          numberOfLines={1}
+                          style={[styles.wastePartPillText, isSelected && styles.wastePartTextSelected]}
+                        >
+                          {part.sku} · {part.nombre}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                <Text style={styles.formFieldLabelCompact}>3. CANTIDAD Y MOTIVO</Text>
+                <View style={styles.qtyRow}>
+                  <TextInput
+                    accessibilityLabel="Cantidad de piezas de merma"
+                    keyboardType="number-pad"
+                    onChangeText={(value) => setWasteQuantity(value.replace(/\D/g, ''))}
+                    placeholder="Cant."
+                    placeholderTextColor="#94A3B8"
+                    style={[styles.wasteInput, styles.qtyInputCompact]}
+                    value={wasteQuantity}
+                  />
+                  {['1', '2', '5', '10'].map((preset) => (
+                    <TouchableOpacity
+                      key={preset}
+                      onPress={() => setWasteQuantity(preset)}
+                      style={[styles.qtyPresetBtn, wasteQuantity === preset && styles.qtyPresetBtnSelected]}
+                    >
+                      <Text style={[styles.qtyPresetText, wasteQuantity === preset && styles.qtyPresetTextSelected]}>
+                        {preset}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+
+                <TextInput
+                  accessibilityLabel="Motivo de la merma"
+                  multiline
+                  onChangeText={setWasteReason}
+                  placeholder="Motivo (daño, tolerancia o faltante)"
+                  placeholderTextColor="#94A3B8"
+                  style={[styles.wasteInput, styles.wasteReasonCompact]}
+                  value={wasteReason}
+                />
+
+                <ActionButton
+                  label={savingWaste ? 'Guardando...' : '+ Guardar Merma'}
+                  onPress={saveWaste}
+                  variant="primary"
+                  disabled={savingWaste}
+                />
+              </View>
+            ) : (
+              <>
+                <View style={styles.wasteCategoryRow}>
+                  {categoriasMerma.map((cat) => {
+                    const selected = wasteCategory === cat;
+                    const count = piezasPerdidas?.[cat]?.detalle?.length || 0;
+                    return (
+                      <TouchableOpacity
+                        key={cat}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected }}
+                        onPress={() => {
+                          setWasteCategory(cat);
+                          setWastePage(0);
+                        }}
+                        style={[styles.wasteCategoryPill, selected && styles.wasteCategoryPillSelected]}
+                      >
+                        <Text style={[styles.wasteCategoryText, selected && styles.wasteCategoryTextSelected]}>
+                          {WASTE_CATEGORY_LABELS[cat] || cat} ({count})
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                <View style={styles.lossCard}>
+                  <View style={styles.lossCardHeader}>
+                    <View style={styles.flexOne}>
+                      <Text style={styles.lossTitle}>{activeWasteGroup?.titulo || WASTE_CATEGORY_LABELS[wasteCategory]}</Text>
+                    </View>
+                    <Text style={styles.lossQuantity}>{wasteRecords.length} reg.</Text>
+                  </View>
+                  {pagedWasteRecords.map((record) => (
+                    <View key={record.id} style={styles.lossItem}>
+                      <View style={styles.flexOne}>
+                        <Text style={styles.lossItemName}>{record.nombre || 'Pieza sin nombre'}</Text>
+                        <Text style={styles.lossItemMeta}>
+                          {record.sku || 'Sin SKU'}{record.maquinaTag ? ` · ${record.maquinaTag}` : ''} · {record.causa}
+                        </Text>
+                        <Text style={styles.lossItemMeta}>
+                          {record.fecha ? new Date(record.fecha).toLocaleDateString('es-MX') : 'Sin fecha'}
+                          {record.registradoPor ? ` · ${record.registradoPor}` : ''}
+                        </Text>
+                      </View>
+                      <Text style={styles.lossItemQuantity}>{record.cantidad}</Text>
+                    </View>
+                  ))}
+                  {wasteRecords.length === 0 ? (
+                    <Text style={styles.mutedBody}>No hay registros en esta categoría.</Text>
+                  ) : null}
+                </View>
+
+                {totalWastePages > 1 && (
+                  <View style={styles.pagerRow}>
+                    <TouchableOpacity
+                      disabled={safeWastePage === 0}
+                      onPress={() => setWastePage((p) => Math.max(0, p - 1))}
+                      style={[styles.pagerBtn, safeWastePage === 0 && styles.pagerBtnDisabled]}
+                    >
+                      <Text style={styles.pagerBtnText}>‹ Anterior</Text>
+                    </TouchableOpacity>
+                    <Text style={styles.pagerInfo}>{safeWastePage + 1} / {totalWastePages}</Text>
+                    <TouchableOpacity
+                      disabled={safeWastePage >= totalWastePages - 1}
+                      onPress={() => setWastePage((p) => Math.min(totalWastePages - 1, p + 1))}
+                      style={[styles.pagerBtn, safeWastePage >= totalWastePages - 1 && styles.pagerBtnDisabled]}
+                    >
+                      <Text style={styles.pagerBtnText}>Siguiente ›</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
+              </>
+            )}
+          </>
+        ) : (
+          <>
+            <ActionButton
+              label="+ Registrar mantenimiento"
+              onPress={() => navigation.navigate('Mantenimiento')}
+              variant="primary"
+            />
+            {pagedMaint.map((record) => (
+              <View key={record.id} style={styles.orderCard}>
+                <Text style={styles.orderCode}>{record.maquinaTag} · {record.causa}</Text>
+                <Text style={styles.orderSupplier}>{new Date(record.fecha).toLocaleDateString('es-MX')} · {record.horasDetenidas} h detenido</Text>
+                <Text style={styles.orderSupplier}>{record.pieza ? `${record.cantidadReemplazada} × ${record.pieza}` : 'Sin retiro de piezas'} · {record.piezasPerdidas} piezas perdidas</Text>
+              </View>
+            ))}
+            {mantenimientos.length === 0 && <Text style={styles.mutedBody}>Sin registros de mantenimiento.</Text>}
+            {totalMaintPages > 1 && (
+              <View style={styles.pagerRow}>
+                <TouchableOpacity
+                  disabled={safeMaintPage === 0}
+                  onPress={() => setMaintenancePage((p) => Math.max(0, p - 1))}
+                  style={[styles.pagerBtn, safeMaintPage === 0 && styles.pagerBtnDisabled]}
+                >
+                  <Text style={styles.pagerBtnText}>‹ Anterior</Text>
+                </TouchableOpacity>
+                <Text style={styles.pagerInfo}>{safeMaintPage + 1} / {totalMaintPages}</Text>
+                <TouchableOpacity
+                  disabled={safeMaintPage >= totalMaintPages - 1}
+                  onPress={() => setMaintenancePage((p) => Math.min(totalMaintPages - 1, p + 1))}
+                  style={[styles.pagerBtn, safeMaintPage >= totalMaintPages - 1 && styles.pagerBtnDisabled]}
+                >
+                  <Text style={styles.pagerBtnText}>Siguiente ›</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+          </>
+        )}
+      </>
+    );
+  };
 
   const renderOrders = () => (
     <>
@@ -484,10 +920,11 @@ export default function RecoveredScreensScreen({ navigation }) {
         {activeTab === 'Inicio' && renderHome()}
         {activeTab === 'Inventario' && renderInventory()}
         {activeTab === 'Pedidos' && renderOrders()}
+        {activeTab === 'Costos' && <ProductionAnalyticsScreen embedded navigation={navigation} />}
       </ScrollView>
 
       <View style={styles.bottomBar}>
-        {TABS.map((tab) => {
+        {tabsVisibles.map((tab) => {
           const selected = activeTab === tab.id;
           return (
             <TouchableOpacity
@@ -541,7 +978,7 @@ const styles = StyleSheet.create({
   },
   brandMarkText: {
     color: COLORS.primary,
-    fontSize: 24,
+    fontSize: 26,
     fontWeight: '900',
   },
   brandLabelRow: {
@@ -557,13 +994,13 @@ const styles = StyleSheet.create({
   },
   brandLabel: {
     color: COLORS.primary,
-    fontSize: 11,
+    fontSize: 14,
     fontWeight: '800',
     letterSpacing: 1.4,
   },
   headerTitle: {
     color: COLORS.textPrimary,
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: '700',
     marginTop: 1,
   },
@@ -581,7 +1018,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#F3F5FC',
   },
   headerIcon: {
-    fontSize: 22,
+    fontSize: 24,
     color: COLORS.primary,
   },
   lockButton: {
@@ -593,7 +1030,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FAFBFE',
   },
   lockButtonText: {
-    fontSize: 12,
+    fontSize: 15,
     color: COLORS.textPrimary,
     fontWeight: '700',
   },
@@ -615,7 +1052,7 @@ const styles = StyleSheet.create({
   },
   terminalText: {
     color: '#334C91',
-    fontSize: 11,
+    fontSize: 14,
     fontWeight: '700',
     letterSpacing: 0.6,
     textAlign: 'center',
@@ -640,12 +1077,12 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   featureTitleDark: {
-    fontSize: 23,
+    fontSize: 25,
     fontWeight: '800',
     color: '#433A00',
   },
   featureTitleLight: {
-    fontSize: 21,
+    fontSize: 23,
     fontWeight: '800',
     color: '#FFFFFF',
   },
@@ -658,11 +1095,11 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
   featureDescriptionDark: {
-    fontSize: 14,
+    fontSize: 16,
     color: '#65590B',
   },
   featureDescriptionLight: {
-    fontSize: 14,
+    fontSize: 16,
     color: '#E6ECFF',
   },
   sectionHeading: {
@@ -674,14 +1111,14 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     color: '#5E6370',
-    fontSize: 12,
+    fontSize: 15,
     fontWeight: '800',
     letterSpacing: 0.5,
     flexShrink: 1,
   },
   sectionAction: {
     color: COLORS.primary,
-    fontSize: 11,
+    fontSize: 14,
     fontWeight: '800',
     marginLeft: 8,
   },
@@ -706,19 +1143,19 @@ const styles = StyleSheet.create({
   },
   metricLabel: {
     color: '#676D7A',
-    fontSize: 9,
+    fontSize: 13,
     fontWeight: '800',
     letterSpacing: 0.5,
   },
   metricValue: {
     color: COLORS.textPrimary,
-    fontSize: 22,
+    fontSize: 24,
     fontWeight: '800',
     marginTop: 6,
   },
   metricDetail: {
     color: '#7D8290',
-    fontSize: 10,
+    fontSize: 13,
     marginTop: 1,
   },
   whiteCard: {
@@ -730,14 +1167,14 @@ const styles = StyleSheet.create({
   },
   cardEyebrow: {
     color: '#5E6370',
-    fontSize: 10,
+    fontSize: 13,
     fontWeight: '800',
     letterSpacing: 0.6,
     marginBottom: 10,
   },
   mutedBody: {
     color: '#747A87',
-    fontSize: 13,
+    fontSize: 15,
     paddingVertical: 10,
   },
   suggestionRow: {
@@ -759,7 +1196,7 @@ const styles = StyleSheet.create({
   },
   suggestionIconText: {
     color: COLORS.danger,
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: '800',
   },
   flexOne: {
@@ -768,18 +1205,18 @@ const styles = StyleSheet.create({
   },
   suggestionName: {
     color: COLORS.textPrimary,
-    fontSize: 12,
+    fontSize: 15,
     fontWeight: '700',
   },
   suggestionMeta: {
     color: '#737988',
-    fontSize: 10,
+    fontSize: 13,
     marginTop: 3,
   },
   quantityBadge: {
     color: COLORS.danger,
     backgroundColor: '#FFF0ED',
-    fontSize: 10,
+    fontSize: 13,
     fontWeight: '800',
     overflow: 'hidden',
     paddingHorizontal: 7,
@@ -791,9 +1228,9 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   actionButton: {
-    minHeight: 46,
-    paddingHorizontal: 12,
-    paddingVertical: 11,
+    minHeight: 50,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 1,
@@ -836,7 +1273,7 @@ const styles = StyleSheet.create({
   },
   actionButtonText: {
     color: COLORS.textPrimary,
-    fontSize: 11,
+    fontSize: 14,
     fontWeight: '700',
     textAlign: 'center',
   },
@@ -879,7 +1316,7 @@ const styles = StyleSheet.create({
   },
   segmentText: {
     color: '#656B77',
-    fontSize: 11,
+    fontSize: 14,
     fontWeight: '700',
     textAlign: 'center',
   },
@@ -896,7 +1333,7 @@ const styles = StyleSheet.create({
   },
   moduleTitle: {
     color: COLORS.textPrimary,
-    fontSize: 22,
+    fontSize: 24,
     fontWeight: '800',
     marginTop: 3,
     paddingRight: 100,
@@ -907,7 +1344,7 @@ const styles = StyleSheet.create({
     right: 12,
     color: COLORS.primaryDark,
     backgroundColor: '#DCE3FF',
-    fontSize: 10,
+    fontSize: 13,
     fontWeight: '800',
     paddingHorizontal: 8,
     paddingVertical: 6,
@@ -931,7 +1368,7 @@ const styles = StyleSheet.create({
   },
   machineChipText: {
     color: '#555C6A',
-    fontSize: 10,
+    fontSize: 13,
     fontWeight: '700',
   },
   machineChipTextSelected: {
@@ -946,18 +1383,18 @@ const styles = StyleSheet.create({
   },
   machineSummaryTag: {
     color: COLORS.primary,
-    fontSize: 11,
+    fontSize: 14,
     fontWeight: '800',
     marginBottom: 6,
   },
   machineSummaryName: {
     color: COLORS.textPrimary,
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: '700',
   },
   machineSummaryDetails: {
     color: '#6E7481',
-    fontSize: 12,
+    fontSize: 15,
     marginTop: 6,
   },
   partCard: {
@@ -979,7 +1416,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 7,
     paddingVertical: 4,
     borderRadius: 6,
-    fontSize: 10,
+    fontSize: 13,
     fontWeight: '800',
     alignSelf: 'flex-start',
     overflow: 'hidden',
@@ -991,7 +1428,7 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: 7,
     overflow: 'hidden',
-    fontSize: 9,
+    fontSize: 13,
     fontWeight: '800',
   },
   stockStatusLow: {
@@ -1000,21 +1437,21 @@ const styles = StyleSheet.create({
   },
   partName: {
     color: COLORS.textPrimary,
-    fontSize: 15,
+    fontSize: 17,
     fontWeight: '700',
   },
   partStock: {
     color: '#6E7481',
-    fontSize: 12,
+    fontSize: 15,
   },
   partStockValue: {
     color: COLORS.textPrimary,
-    fontSize: 16,
+    fontSize: 18,
     fontWeight: '800',
   },
   partMinimum: {
     color: '#828895',
-    fontSize: 10,
+    fontSize: 13,
   },
   partActions: {
     flexDirection: 'row',
@@ -1031,13 +1468,13 @@ const styles = StyleSheet.create({
   },
   lossEyebrow: {
     color: COLORS.accentYellow,
-    fontSize: 10,
+    fontSize: 13,
     fontWeight: '800',
     letterSpacing: 0.5,
   },
   moduleTitleLight: {
     color: '#FFFFFF',
-    fontSize: 21,
+    fontSize: 23,
     fontWeight: '800',
     marginTop: 6,
   },
@@ -1050,7 +1487,7 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     paddingHorizontal: 8,
     paddingVertical: 6,
-    fontSize: 10,
+    fontSize: 13,
     fontWeight: '800',
   },
   lossCard: {
@@ -1068,12 +1505,12 @@ const styles = StyleSheet.create({
   },
   lossTitle: {
     color: COLORS.textPrimary,
-    fontSize: 15,
+    fontSize: 17,
     fontWeight: '700',
   },
   lossDescription: {
     color: '#797F8D',
-    fontSize: 11,
+    fontSize: 14,
     marginTop: 5,
   },
   lossQuantity: {
@@ -1083,12 +1520,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 6,
     overflow: 'hidden',
-    fontSize: 10,
+    fontSize: 13,
     fontWeight: '800',
   },
   lossDetailsLink: {
     color: COLORS.primaryDark,
-    fontSize: 12,
+    fontSize: 15,
     fontWeight: '700',
   },
   lossItem: {
@@ -1101,17 +1538,17 @@ const styles = StyleSheet.create({
   },
   lossItemName: {
     color: COLORS.textPrimary,
-    fontSize: 12,
+    fontSize: 15,
     fontWeight: '700',
   },
   lossItemMeta: {
     color: '#747A87',
-    fontSize: 10,
+    fontSize: 13,
     marginTop: 3,
   },
   lossItemQuantity: {
     color: COLORS.danger,
-    fontSize: 16,
+    fontSize: 18,
     fontWeight: '800',
   },
   ordersHero: {
@@ -1123,7 +1560,7 @@ const styles = StyleSheet.create({
   },
   cardEyebrowLight: {
     color: '#B7CCFF',
-    fontSize: 10,
+    fontSize: 13,
     fontWeight: '800',
     letterSpacing: 0.6,
   },
@@ -1136,7 +1573,7 @@ const styles = StyleSheet.create({
   },
   ordersHeroTitle: {
     color: '#FFFFFF',
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: '800',
     flexShrink: 1,
   },
@@ -1146,7 +1583,7 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     paddingHorizontal: 8,
     paddingVertical: 6,
-    fontSize: 10,
+    fontSize: 13,
     fontWeight: '800',
     overflow: 'hidden',
     maxWidth: 132,
@@ -1170,12 +1607,12 @@ const styles = StyleSheet.create({
   },
   orderCode: {
     color: COLORS.textPrimary,
-    fontSize: 17,
+    fontSize: 19,
     fontWeight: '800',
   },
   orderSupplier: {
     color: '#7B818D',
-    fontSize: 11,
+    fontSize: 14,
     marginTop: 3,
   },
   orderStatus: {
@@ -1183,7 +1620,7 @@ const styles = StyleSheet.create({
     borderRadius: 7,
     paddingHorizontal: 8,
     paddingVertical: 6,
-    fontSize: 9,
+    fontSize: 13,
     fontWeight: '800',
   },
   orderStatusTransit: {
@@ -1194,6 +1631,335 @@ const styles = StyleSheet.create({
     color: '#2A754E',
     backgroundColor: '#E6F6EA',
   },
+  orderStatusCancelled: {
+    color: COLORS.danger,
+    backgroundColor: '#FEF2F2',
+  },
+  orderFilters: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 4,
+  },
+  orderFilter: {
+    flex: 1,
+    minWidth: 96,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 999,
+    backgroundColor: '#E2E8F0',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  orderFilterSelected: {
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
+  },
+  orderFilterText: {
+    color: '#475569',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  orderFilterTextSelected: {
+    color: '#FFFFFF',
+  },
+  orderActions: {
+    gap: 8,
+    marginTop: 4,
+  },
+  wasteCategoryRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 6,
+  },
+  wasteCategoryPill: {
+    borderRadius: 999,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  wasteCategoryPillSelected: {
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
+  },
+  wasteCategoryText: {
+    color: '#475569',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  wasteCategoryTextSelected: {
+    color: '#FFFFFF',
+  },
+  formFieldLabel: {
+    color: '#5E6370',
+    fontSize: 13,
+    fontWeight: '800',
+    letterSpacing: 0.5,
+    marginTop: 12,
+    marginBottom: 6,
+  },
+  wastePartPicker: {
+    gap: 8,
+    paddingBottom: 4,
+  },
+  wastePartCard: {
+    width: 148,
+    minHeight: 62,
+    padding: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    backgroundColor: '#FFFFFF',
+  },
+  wastePartCardSelected: {
+    backgroundColor: '#EFF6FF',
+    borderColor: COLORS.primary,
+  },
+  wastePartSku: {
+    color: COLORS.primary,
+    fontSize: 13,
+    fontWeight: '900',
+  },
+  wastePartName: {
+    color: COLORS.textPrimary,
+    fontSize: 14,
+    fontWeight: '700',
+    marginTop: 3,
+  },
+  wastePartTextSelected: {
+    color: COLORS.primary,
+  },
+  wasteMachineHint: {
+    color: '#64748B',
+    fontSize: 13,
+    marginTop: 4,
+  },
+  wasteInput: {
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    color: COLORS.textPrimary,
+    backgroundColor: '#FFFFFF',
+    fontSize: 15,
+  },
+  wasteReasonInput: {
+    minHeight: 68,
+    textAlignVertical: 'top',
+    marginBottom: 12,
+  },
+  compactRowWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  compactPillBtn: {
+    flex: 1,
+    minWidth: 92,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  compactPillBtnSelected: {
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
+  },
+  compactPillText: {
+    color: '#475569',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  compactPillTextSelected: {
+    color: '#FFFFFF',
+  },
+  compactMachineBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#E8EAF6',
+    borderLeftWidth: 4,
+    borderLeftColor: COLORS.primary,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  compactMachineName: {
+    color: COLORS.textPrimary,
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  compactMachineMeta: {
+    color: '#5E6370',
+    fontSize: 13,
+    marginTop: 2,
+  },
+  compactCountBadge: {
+    color: COLORS.primaryDark,
+    backgroundColor: '#DCE3FF',
+    fontSize: 13,
+    fontWeight: '800',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+    overflow: 'hidden',
+  },
+  filterPillSmall: {
+    borderRadius: 999,
+    backgroundColor: '#E2E8F0',
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+  },
+  filterPillSmallSelected: {
+    backgroundColor: COLORS.primary,
+  },
+  filterPillSmallText: {
+    color: '#475569',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  filterPillSmallTextSelected: {
+    color: '#FFFFFF',
+  },
+  compactPartCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#E7EAF0',
+    gap: 4,
+  },
+  compactPartName: {
+    color: COLORS.textPrimary,
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  pagerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    marginTop: 2,
+  },
+  pagerBtn: {
+    borderRadius: 999,
+    backgroundColor: '#EDF1FF',
+    borderWidth: 1,
+    borderColor: '#D4DCFA',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  pagerBtnDisabled: {
+    opacity: 0.4,
+  },
+  pagerBtnText: {
+    color: COLORS.primary,
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  pagerInfo: {
+    color: '#5E6370',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  subTabBtn: {
+    flex: 1,
+    borderRadius: 999,
+    backgroundColor: '#E2E8F0',
+    paddingVertical: 9,
+    alignItems: 'center',
+  },
+  subTabBtnSelected: {
+    backgroundColor: COLORS.darkBg,
+  },
+  subTabText: {
+    color: '#475569',
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  subTabTextSelected: {
+    color: '#FFFFFF',
+  },
+  cardEyebrowCompact: {
+    color: '#5E6370',
+    fontSize: 13,
+    fontWeight: '800',
+    letterSpacing: 0.5,
+    marginBottom: 6,
+  },
+  formFieldLabelCompact: {
+    color: '#5E6370',
+    fontSize: 13,
+    fontWeight: '800',
+    letterSpacing: 0.5,
+    marginTop: 8,
+    marginBottom: 6,
+  },
+  wastePartPill: {
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    maxWidth: '100%',
+  },
+  wastePartPillSelected: {
+    backgroundColor: '#EFF6FF',
+    borderColor: COLORS.primary,
+  },
+  wastePartPillText: {
+    color: COLORS.textPrimary,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  qtyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 8,
+  },
+  qtyInputCompact: {
+    width: 72,
+    paddingVertical: 7,
+    textAlign: 'center',
+  },
+  qtyPresetBtn: {
+    flex: 1,
+    borderRadius: 999,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    paddingVertical: 8,
+    alignItems: 'center',
+  },
+  qtyPresetBtnSelected: {
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
+  },
+  qtyPresetText: {
+    color: '#475569',
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  qtyPresetTextSelected: {
+    color: '#FFFFFF',
+  },
+  wasteReasonCompact: {
+    minHeight: 46,
+    textAlignVertical: 'top',
+    marginBottom: 10,
+  },
   orderItem: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1201,22 +1967,22 @@ const styles = StyleSheet.create({
   },
   orderItemName: {
     color: COLORS.textPrimary,
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: '700',
     marginTop: 6,
   },
   orderItemQuantity: {
     color: COLORS.textPrimary,
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: '800',
   },
   orderItemUnit: {
     color: '#777D89',
-    fontSize: 9,
+    fontSize: 13,
     fontWeight: '700',
   },
   bottomBar: {
-    minHeight: 68,
+    minHeight: 74,
     backgroundColor: '#F1F2FC',
     borderTopWidth: 1,
     borderTopColor: '#E8EAF4',
@@ -1224,7 +1990,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-around',
     alignItems: 'center',
     paddingHorizontal: 10,
-    paddingBottom: 3,
+    paddingBottom: 4,
   },
   bottomTab: {
     flex: 1,
@@ -1235,7 +2001,7 @@ const styles = StyleSheet.create({
   },
   bottomIcon: {
     color: '#5F6572',
-    fontSize: 21,
+    fontSize: 23,
     lineHeight: 24,
   },
   bottomIconSelected: {
@@ -1243,7 +2009,7 @@ const styles = StyleSheet.create({
   },
   bottomLabel: {
     color: '#5F6572',
-    fontSize: 11,
+    fontSize: 14,
   },
   bottomLabelSelected: {
     color: COLORS.primary,

@@ -1,12 +1,24 @@
 import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
-import { View, ActivityIndicator, Text, StyleSheet } from 'react-native';
-import { storage } from '../services/storage';
+import { Alert, View, ActivityIndicator, Text, StyleSheet } from 'react-native';
+import {
+  initializeDatabase,
+  setStorageErrorHandler,
+  storage,
+  verifyCredential,
+} from '../services/storage';
 import { ejecutarLimpiezaDeAccesos } from '../services/accessMigration';
+import { STORAGE_KEYS } from '../database/keys';
 import { COLORS } from '../constants/colors';
 import {
   normalizarEstadoPedido,
   crearRegistroMerma,
   CATEGORIAS_MERMA,
+  MAX_PLANTAS,
+  agregarPlanta,
+  actualizarPlanta,
+  eliminarPlanta,
+  formatearFechaDMY,
+  sumarDiasDMY,
   puedeAdministrarEquipo,
   puedeCrearGerentes,
   puedeVerCostos,
@@ -14,39 +26,48 @@ import {
   esClaveValida,
   normalizarUsuario,
   usuarioDisponible,
-  esPinTrabajadorValido,
   crearCuentaEquipo,
-  autenticarTrabajador,
 } from '../domain/businessRules';
 import {
-  EMPRESAS_DISPONIBLES,
+  EMPRESA_INICIAL,
+  PLANTAS_INICIALES,
   MAQUINAS_INICIALES,
   PIEZAS_PERDIDAS_INICIALES,
   PEDIDOS_INICIALES,
 } from '../data/initialData';
 
-const STORAGE_KEYS = {
-  EMPRESA: '@boltstock_empresa_v1',
-  MAQUINAS: '@boltstock_maquinas_v1',
-  MERMAS: '@boltstock_mermas_v1',
-  PEDIDOS: '@boltstock_pedidos_v1',
-  ADMIN: '@boltstock_admin_creds',
-  EQUIPO: '@boltstock_equipo_v1',
-  AUTH_MIGRATION: '@boltstock_auth_migration_version',
-  MANTENIMIENTOS: '@boltstock_mantenimientos_v1',
-  COSTOS_PIEZAS: '@boltstock_costos_piezas_v1',
-  COSTOS_MAQUINAS: '@boltstock_costos_maquinas_v1',
-};
 const AUTH_MIGRATION_VERSION = '1';
 const AUTH_KEYS_TO_RESET = [STORAGE_KEYS.ADMIN, STORAGE_KEYS.EQUIPO];
+const DEFAULT_DATABASE_STATE = {
+  [STORAGE_KEYS.EMPRESA]: JSON.stringify({ id: PLANTAS_INICIALES[0].id }),
+  [STORAGE_KEYS.EMPRESA_INFO]: JSON.stringify(EMPRESA_INICIAL),
+  [STORAGE_KEYS.PLANTAS]: JSON.stringify(PLANTAS_INICIALES),
+  [STORAGE_KEYS.MAQUINAS]: JSON.stringify(MAQUINAS_INICIALES),
+  [STORAGE_KEYS.MERMAS]: JSON.stringify(PIEZAS_PERDIDAS_INICIALES),
+  [STORAGE_KEYS.PEDIDOS]: JSON.stringify(PEDIDOS_INICIALES),
+  [STORAGE_KEYS.MANTENIMIENTOS]: JSON.stringify([]),
+  [STORAGE_KEYS.COSTOS_PIEZAS]: JSON.stringify({}),
+  [STORAGE_KEYS.COSTOS_MAQUINAS]: JSON.stringify({}),
+};
+
+function parseStoredJSON(value, key) {
+  if (typeof value !== 'string') throw new Error(`Falta el estado SQLite requerido ${key}.`);
+  try {
+    return JSON.parse(value);
+  } catch (error) {
+    throw new Error(`No se pudo interpretar ${key} desde SQLite: ${error.message}`);
+  }
+}
 
 const AppContext = createContext();
 
 export function AppProvider({ children }) {
   const [cargandoDatos, setCargandoDatos] = useState(true);
 
-  // Estados locales en memoria
-  const [empresaSeleccionada, setEmpresaSeleccionada] = useState(EMPRESAS_DISPONIBLES[0]);
+  // Estados locales en memoria (1 empresa con hasta 3 plantas)
+  const [empresaPrincipal, setEmpresaPrincipal] = useState(EMPRESA_INICIAL);
+  const [plantas, setPlantas] = useState(PLANTAS_INICIALES);
+  const [plantaSeleccionadaId, setPlantaSeleccionadaId] = useState(PLANTAS_INICIALES[0].id);
   const [maquinas, setMaquinas] = useState(MAQUINAS_INICIALES);
   const [piezasPerdidas, setPiezasPerdidas] = useState(PIEZAS_PERDIDAS_INICIALES);
   const [pedidos, setPedidos] = useState(PEDIDOS_INICIALES);
@@ -63,9 +84,18 @@ export function AppProvider({ children }) {
   // 1. CARGA INICIAL DESDE ALMACENAMIENTO LOCAL
   useEffect(() => {
     let montado = true;
+    setStorageErrorHandler((message, operation) => {
+      Alert.alert(
+        'Error de base de datos',
+        `No se pudo completar ${operation} en SQLite. ${message}`
+      );
+    });
 
     const cargarDatosGuardados = async () => {
       try {
+        await initializeDatabase({ defaults: DEFAULT_DATABASE_STATE });
+        if (!montado) return;
+
         const resultadoMigracion = await ejecutarLimpiezaDeAccesos(storage, {
           claveVersion: STORAGE_KEYS.AUTH_MIGRATION,
           version: AUTH_MIGRATION_VERSION,
@@ -79,6 +109,8 @@ export function AppProvider({ children }) {
 
         const valores = await storage.multiGet([
           STORAGE_KEYS.EMPRESA,
+          STORAGE_KEYS.EMPRESA_INFO,
+          STORAGE_KEYS.PLANTAS,
           STORAGE_KEYS.MAQUINAS,
           STORAGE_KEYS.MERMAS,
           STORAGE_KEYS.PEDIDOS,
@@ -90,6 +122,8 @@ export function AppProvider({ children }) {
 
         const [
           [, empresaVal],
+          [, empresaInfoVal],
+          [, plantasVal],
           [, maquinasVal],
           [, mermasVal],
           [, pedidosVal],
@@ -98,31 +132,44 @@ export function AppProvider({ children }) {
           [, costosMaquinasVal],
         ] = valores;
 
-        if (empresaVal) {
-          try {
-            setEmpresaSeleccionada(JSON.parse(empresaVal));
-          } catch (e) {}
+        const parsedInfo = parseStoredJSON(empresaInfoVal, STORAGE_KEYS.EMPRESA_INFO);
+        const parsedPlantas = parseStoredJSON(plantasVal, STORAGE_KEYS.PLANTAS);
+        const parsedSelected = parseStoredJSON(empresaVal, STORAGE_KEYS.EMPRESA);
+        const savedMachines = parseStoredJSON(maquinasVal, STORAGE_KEYS.MAQUINAS);
+        const savedLosses = parseStoredJSON(mermasVal, STORAGE_KEYS.MERMAS);
+        const savedOrders = parseStoredJSON(pedidosVal, STORAGE_KEYS.PEDIDOS);
+        const savedMaintenance = parseStoredJSON(mantenimientosVal, STORAGE_KEYS.MANTENIMIENTOS);
+        const savedPartCosts = parseStoredJSON(costosPiezasVal, STORAGE_KEYS.COSTOS_PIEZAS);
+        const savedMachineCosts = parseStoredJSON(costosMaquinasVal, STORAGE_KEYS.COSTOS_MAQUINAS);
+        if (!parsedInfo || typeof parsedInfo.nombre !== 'string' || !parsedInfo.nombre.trim()) {
+          throw new Error('Los datos de empresa en SQLite no tienen un formato válido.');
         }
-        if (maquinasVal) {
-          try {
-            const saved = JSON.parse(maquinasVal);
-            if (Array.isArray(saved)) setMaquinas(saved);
-          } catch (e) {}
+        if (!Array.isArray(parsedPlantas) || parsedPlantas.length === 0 || parsedPlantas.length > MAX_PLANTAS) {
+          throw new Error('La lista de plantas en SQLite no tiene un formato válido.');
         }
-        if (mermasVal) {
-          try {
-            setPiezasPerdidas(JSON.parse(mermasVal));
-          } catch (e) {}
+        if (!parsedSelected?.id || !parsedPlantas.some((plant) => plant.id === parsedSelected.id)) {
+          throw new Error('La planta seleccionada guardada en SQLite no existe.');
         }
-        if (pedidosVal) {
-          try {
-            const saved = JSON.parse(pedidosVal);
-            if (Array.isArray(saved)) setPedidos(saved.map((pedido) => ({
-              ...pedido,
-              estado: normalizarEstadoPedido(pedido.estado),
-            })));
-          } catch (e) {}
+        if (!Array.isArray(savedMachines) || !savedMachines.length
+          || !savedLosses || typeof savedLosses !== 'object'
+          || !Array.isArray(savedOrders) || !Array.isArray(savedMaintenance)
+          || !savedPartCosts || typeof savedPartCosts !== 'object' || Array.isArray(savedPartCosts)
+          || !savedMachineCosts || typeof savedMachineCosts !== 'object' || Array.isArray(savedMachineCosts)) {
+          throw new Error('Los datos operativos guardados en SQLite no tienen un formato válido.');
         }
+        setEmpresaPrincipal(parsedInfo);
+        setPlantas(parsedPlantas);
+        setPlantaSeleccionadaId(parsedSelected.id);
+        setMaquinas(savedMachines);
+        setPiezasPerdidas(savedLosses);
+        setPedidos(savedOrders.map((pedido) => ({
+          ...pedido,
+          estado: normalizarEstadoPedido(pedido.estado),
+        })));
+        setMantenimientos(savedMaintenance);
+        setCostosPiezas(savedPartCosts);
+        setCostosMaquinas(savedMachineCosts);
+
         if (accesosDisponibles) {
           const [adminVal, equipoVal] = await Promise.all([
             storage.getItemResult(STORAGE_KEYS.ADMIN),
@@ -131,63 +178,40 @@ export function AppProvider({ children }) {
           if (!montado) return;
 
           if (!adminVal.exito || !equipoVal.exito) {
-            setAuthMigrationReady(false);
-            setAuthMigrationError('No se pudieron leer las cuentas guardadas. Reintenta para continuar.');
-          } else {
-            if (adminVal.valor) {
-              try {
-                const savedOwner = JSON.parse(adminVal.valor);
-                if (typeof savedOwner?.usuario === 'string' && savedOwner.usuario.trim()
-                  && typeof savedOwner?.clave === 'string' && savedOwner.clave.trim()) {
-                  setAdminCreds(savedOwner);
-                }
-              } catch (e) {}
-            }
-            if (equipoVal.valor) {
-              try {
-                const saved = JSON.parse(equipoVal.valor);
-                if (Array.isArray(saved)) {
-                  const miembrosValidos = saved.filter((member) => (
-                    member
-                    && typeof member.id === 'string'
-                    && typeof member.nombre === 'string'
-                    && member.nombre.trim()
-                    && ((member.rol === 'worker' && esPinTrabajadorValido(member.pin))
-                      || (member.rol === 'manager'
-                        && normalizarUsuario(member.usuario)
-                        && esClaveValida(member.clave)))
-                    && normalizarUsuario(member.usuario)
-                  ));
-                  const normalizado = miembrosValidos.map((member) => ({
-                    ...member,
-                    usuario: member.usuario.trim(),
-                  }));
-                  setEquipo(normalizado);
-                  if (JSON.stringify(normalizado) !== JSON.stringify(saved)) {
-                    storage.setItem(STORAGE_KEYS.EQUIPO, JSON.stringify(normalizado));
-                  }
-                }
-              } catch (e) {}
-            }
+            throw new Error('No se pudieron leer las cuentas guardadas en SQLite.');
           }
-        }
-        if (mantenimientosVal) {
-          try {
-            const saved = JSON.parse(mantenimientosVal);
-            if (Array.isArray(saved)) setMantenimientos(saved);
-          } catch (e) {}
-        }
-        if (costosPiezasVal) {
-          try { setCostosPiezas(JSON.parse(costosPiezasVal)); } catch (e) {}
-        }
-        if (costosMaquinasVal) {
-          try { setCostosMaquinas(JSON.parse(costosMaquinasVal)); } catch (e) {}
+          const savedOwner = adminVal.valor
+            ? parseStoredJSON(adminVal.valor, STORAGE_KEYS.ADMIN)
+            : null;
+          if (savedOwner && (
+            typeof savedOwner.usuario !== 'string' || !savedOwner.usuario.trim()
+            || typeof savedOwner.credentialHash !== 'string' || !savedOwner.credentialHash.trim()
+          )) {
+            throw new Error('La cuenta del dueño guardada en SQLite no es válida.');
+          }
+          const savedTeam = parseStoredJSON(equipoVal.valor, STORAGE_KEYS.EQUIPO);
+          if (!Array.isArray(savedTeam) || savedTeam.some((member) => (
+            !member
+            || typeof member.id !== 'string'
+            || typeof member.nombre !== 'string'
+            || !member.nombre.trim()
+            || !['worker', 'manager'].includes(member.rol)
+            || typeof member.credentialHash !== 'string'
+            || !member.credentialHash.trim()
+            || !normalizarUsuario(member.usuario)
+          ))) {
+            throw new Error('Las cuentas del equipo guardadas en SQLite no son válidas.');
+          }
+          setAdminCreds(savedOwner);
+          setEquipo(savedTeam.map((member) => ({ ...member, usuario: member.usuario.trim() })));
         }
       } catch (error) {
-        console.warn('Advertencia al inicializar datos:', error);
+        console.error('Error al inicializar la base SQLite:', error);
         if (montado) {
           setAuthMigrationReady(false);
-          setAuthMigrationError('No se pudo completar la actualización de accesos. Reintenta para continuar.');
+          setAuthMigrationError(
+            `No se pudo abrir o migrar la base SQLite: ${error.message || 'error desconocido'}. Reintenta para continuar.`
+          );
         }
       } finally {
         if (montado) {
@@ -200,17 +224,107 @@ export function AppProvider({ children }) {
 
     return () => {
       montado = false;
+      setStorageErrorHandler(null);
     };
   }, []);
 
   // --- ACCIONES PERSISTENTES ---
 
-  // Guardar empresa seleccionada
-  const seleccionarEmpresa = (empresa) => {
-    if (!estaAutenticado) return false;
-    setEmpresaSeleccionada(empresa);
-    storage.setItem(STORAGE_KEYS.EMPRESA, JSON.stringify(empresa));
+  // --- EMPRESA ÚNICA Y HASTA 3 PLANTAS ---
+  const plantaSeleccionada = useMemo(
+    () => plantas.find((p) => p.id === plantaSeleccionadaId) || plantas[0],
+    [plantas, plantaSeleccionadaId]
+  );
+
+  const empresasCombinadas = useMemo(
+    () => plantas.map((p) => ({
+      id: p.id,
+      nombre: empresaPrincipal.nombre,
+      sector: empresaPrincipal.sector,
+      planta: p.nombre,
+      codigo: p.codigo,
+      terminal: p.terminal,
+    })),
+    [plantas, empresaPrincipal]
+  );
+
+  const empresaSeleccionada = useMemo(() => {
+    const p = plantaSeleccionada || PLANTAS_INICIALES[0];
+    return {
+      id: p.id,
+      nombre: empresaPrincipal.nombre,
+      sector: empresaPrincipal.sector,
+      planta: p.nombre,
+      codigo: p.codigo,
+      terminal: p.terminal,
+    };
+  }, [empresaPrincipal, plantaSeleccionada]);
+
+  // Guardar planta seleccionada (compatible con seleccionarEmpresa y seleccionarPlanta)
+  const seleccionarPlanta = (plantaOItem) => {
+    if (!estaAutenticado || !plantaOItem?.id) return false;
+    setPlantaSeleccionadaId(plantaOItem.id);
+    storage.setItem(STORAGE_KEYS.EMPRESA, JSON.stringify({ id: plantaOItem.id }));
     return true;
+  };
+
+  const seleccionarEmpresa = (empresa) => seleccionarPlanta(empresa);
+
+  const actualizarEmpresaPrincipal = ({ nombre, sector }) => {
+    if (!estaAutenticado || !puedeAdministrarEquipo(usuarioActual?.rol)) {
+      return { exito: false, mensaje: 'Solo dueño o gerente pueden editar los datos de la empresa.' };
+    }
+    const nombreLimpio = typeof nombre === 'string' ? nombre.trim() : '';
+    const sectorLimpio = typeof sector === 'string' ? sector.trim() : '';
+    if (!nombreLimpio) {
+      return { exito: false, mensaje: 'El nombre de la empresa no puede estar vacío.' };
+    }
+    const actualizada = {
+      ...empresaPrincipal,
+      nombre: nombreLimpio,
+      sector: sectorLimpio || empresaPrincipal.sector,
+    };
+    setEmpresaPrincipal(actualizada);
+    storage.setItem(STORAGE_KEYS.EMPRESA_INFO, JSON.stringify(actualizada));
+    return { exito: true };
+  };
+
+  const crearPlanta = ({ nombre, codigo }) => {
+    if (!estaAutenticado || !puedeAdministrarEquipo(usuarioActual?.rol)) {
+      return { exito: false, mensaje: 'Solo dueño o gerente pueden agregar plantas.' };
+    }
+    const res = agregarPlanta({ plantas, nombre, codigo });
+    if (!res.exito) return res;
+    setPlantas(res.plantasActualizadas);
+    storage.setItem(STORAGE_KEYS.PLANTAS, JSON.stringify(res.plantasActualizadas));
+    return { exito: true, planta: res.planta };
+  };
+
+  const editarPlanta = ({ id, nombre, codigo }) => {
+    if (!estaAutenticado || !puedeAdministrarEquipo(usuarioActual?.rol)) {
+      return { exito: false, mensaje: 'Solo dueño o gerente pueden editar plantas.' };
+    }
+    const res = actualizarPlanta({ plantas, id, nombre, codigo });
+    if (!res.exito) return res;
+    setPlantas(res.plantasActualizadas);
+    storage.setItem(STORAGE_KEYS.PLANTAS, JSON.stringify(res.plantasActualizadas));
+    return { exito: true };
+  };
+
+  const borrarPlanta = (id) => {
+    if (!estaAutenticado || !puedeAdministrarEquipo(usuarioActual?.rol)) {
+      return { exito: false, mensaje: 'Solo dueño o gerente pueden eliminar plantas.' };
+    }
+    const res = eliminarPlanta({ plantas, id });
+    if (!res.exito) return res;
+    setPlantas(res.plantasActualizadas);
+    storage.setItem(STORAGE_KEYS.PLANTAS, JSON.stringify(res.plantasActualizadas));
+    if (plantaSeleccionadaId === id) {
+      const fallbackId = res.plantasActualizadas[0].id;
+      setPlantaSeleccionadaId(fallbackId);
+      storage.setItem(STORAGE_KEYS.EMPRESA, JSON.stringify({ id: fallbackId }));
+    }
+    return { exito: true };
   };
 
   // Modificar stock manualmente (+1, -1 o delta) y persistir
@@ -234,9 +348,13 @@ export function AppProvider({ children }) {
     });
   };
 
-  const guardarEquipo = (actualizado) => {
-    setEquipo(actualizado);
-    storage.setItem(STORAGE_KEYS.EQUIPO, JSON.stringify(actualizado));
+  const guardarEquipo = async (actualizado) => {
+    const guardado = await storage.setItem(STORAGE_KEYS.EQUIPO, JSON.stringify(actualizado));
+    if (!guardado) return false;
+    const resultado = await storage.getItemResult(STORAGE_KEYS.EQUIPO);
+    if (!resultado.exito || !resultado.valor) return false;
+    setEquipo(JSON.parse(resultado.valor));
+    return true;
   };
 
   const ejecutarResetDeAccesos = async () => {
@@ -260,7 +378,80 @@ export function AppProvider({ children }) {
     if (estaAutenticado || authMigrationReady) {
       return Promise.resolve({ exito: false, mensaje: 'La actualización de accesos no requiere reintento.' });
     }
-    return ejecutarResetDeAccesos();
+    return (async () => {
+      try {
+        await initializeDatabase({ defaults: DEFAULT_DATABASE_STATE });
+        const resultado = await ejecutarLimpiezaDeAccesos(storage, {
+          claveVersion: STORAGE_KEYS.AUTH_MIGRATION,
+          version: AUTH_MIGRATION_VERSION,
+          clavesAcceso: AUTH_KEYS_TO_RESET,
+        });
+        if (!resultado.exito) {
+          setAuthMigrationError(resultado.mensaje);
+          return resultado;
+        }
+
+        const valores = Object.fromEntries(await storage.multiGet([
+          STORAGE_KEYS.EMPRESA,
+          STORAGE_KEYS.EMPRESA_INFO,
+          STORAGE_KEYS.PLANTAS,
+          STORAGE_KEYS.MAQUINAS,
+          STORAGE_KEYS.MERMAS,
+          STORAGE_KEYS.PEDIDOS,
+          STORAGE_KEYS.MANTENIMIENTOS,
+          STORAGE_KEYS.COSTOS_PIEZAS,
+          STORAGE_KEYS.COSTOS_MAQUINAS,
+        ]));
+        if (valores[STORAGE_KEYS.EMPRESA_INFO]) {
+          setEmpresaPrincipal(JSON.parse(valores[STORAGE_KEYS.EMPRESA_INFO]));
+        }
+        if (valores[STORAGE_KEYS.PLANTAS]) setPlantas(JSON.parse(valores[STORAGE_KEYS.PLANTAS]));
+        if (valores[STORAGE_KEYS.EMPRESA]) {
+          setPlantaSeleccionadaId(JSON.parse(valores[STORAGE_KEYS.EMPRESA]).id);
+        }
+        if (valores[STORAGE_KEYS.MAQUINAS]) setMaquinas(JSON.parse(valores[STORAGE_KEYS.MAQUINAS]));
+        if (valores[STORAGE_KEYS.MERMAS]) setPiezasPerdidas(JSON.parse(valores[STORAGE_KEYS.MERMAS]));
+        if (valores[STORAGE_KEYS.PEDIDOS]) {
+          setPedidos(JSON.parse(valores[STORAGE_KEYS.PEDIDOS]).map((pedido) => ({
+            ...pedido,
+            estado: normalizarEstadoPedido(pedido.estado),
+          })));
+        }
+        if (valores[STORAGE_KEYS.MANTENIMIENTOS]) {
+          setMantenimientos(JSON.parse(valores[STORAGE_KEYS.MANTENIMIENTOS]));
+        }
+        if (valores[STORAGE_KEYS.COSTOS_PIEZAS]) {
+          setCostosPiezas(JSON.parse(valores[STORAGE_KEYS.COSTOS_PIEZAS]));
+        }
+        if (valores[STORAGE_KEYS.COSTOS_MAQUINAS]) {
+          setCostosMaquinas(JSON.parse(valores[STORAGE_KEYS.COSTOS_MAQUINAS]));
+        }
+
+        const accesosDisponibles = !resultado.limpiezaRealizada;
+        if (accesosDisponibles) {
+          const [adminResult, teamResult] = await Promise.all([
+            storage.getItemResult(STORAGE_KEYS.ADMIN),
+            storage.getItemResult(STORAGE_KEYS.EQUIPO),
+          ]);
+          if (!adminResult.exito || !teamResult.exito) {
+            throw new Error('No se pudieron leer las cuentas guardadas.');
+          }
+          setAdminCreds(adminResult.valor ? JSON.parse(adminResult.valor) : null);
+          setEquipo(teamResult.valor ? JSON.parse(teamResult.valor) : []);
+        } else {
+          setAdminCreds(null);
+          setEquipo([]);
+        }
+        setAuthMigrationReady(true);
+        setAuthMigrationError('');
+        return { exito: true };
+      } catch (error) {
+        console.error('Error al reintentar la migración SQLite:', error);
+        const mensaje = `No se pudo completar la migración en SQLite: ${error.message || 'error desconocido'}.`;
+        setAuthMigrationError(mensaje);
+        return { exito: false, mensaje };
+      }
+    })();
   };
 
   const restablecerAccesos = () => {
@@ -270,7 +461,7 @@ export function AppProvider({ children }) {
     return ejecutarResetDeAccesos();
   };
 
-  const crearUsuarioEquipo = ({ nombre, rol, usuario, clave, pin }) => {
+  const crearUsuarioEquipo = async ({ nombre, rol, usuario, clave, pin }) => {
     const result = crearCuentaEquipo({
       equipo,
       rolActor: authMigrationReady && estaAutenticado ? usuarioActual?.rol : null,
@@ -282,17 +473,21 @@ export function AppProvider({ children }) {
       usuarioDueño: adminCreds?.usuario,
     });
     if (!result.exito) return result;
-    guardarEquipo(result.equipoActualizado);
+    if (!await guardarEquipo(result.equipoActualizado)) {
+      return { exito: false, mensaje: 'No se pudo guardar la cuenta en SQLite. Inténtalo de nuevo.' };
+    }
     return { exito: true };
   };
 
-  const eliminarUsuarioEquipo = (id) => {
+  const eliminarUsuarioEquipo = async (id) => {
     const miembro = equipo.find((item) => item.id === id);
     if (!authMigrationReady || !estaAutenticado || !puedeAdministrarEquipo(usuarioActual?.rol)
       || (usuarioActual?.rol === 'manager' && miembro?.rol !== 'worker')) {
       return { exito: false, mensaje: 'No tienes permiso para eliminar esa cuenta.' };
     }
-    guardarEquipo(equipo.filter((member) => member.id !== id));
+    if (!await guardarEquipo(equipo.filter((member) => member.id !== id))) {
+      return { exito: false, mensaje: 'No se pudo eliminar la cuenta de SQLite.' };
+    }
     return { exito: true };
   };
 
@@ -411,16 +606,21 @@ export function AppProvider({ children }) {
   };
 
   // Crear un nuevo pedido y persistir
-  const crearPedido = ({ tamano, sku, nombre, cantidad }) => {
+  const crearPedido = ({ tamano, sku, nombre, cantidad, fechaLlegada }) => {
     if (!estaAutenticado) return false;
     const cantidadValidada = Number(cantidad);
     if (!['pequena', 'mediana', 'grande'].includes(tamano) || !sku?.trim()
       || !Number.isInteger(cantidadValidada) || cantidadValidada < 1) return false;
     const nuevoCodigo = `BS-2026-${Math.floor(100 + Math.random() * 900)}`;
+    const llegadaFinal = typeof fechaLlegada === 'string' && /^\d{2}\/\d{2}\/\d{4}$/.test(fechaLlegada.trim())
+      ? fechaLlegada.trim()
+      : sumarDiasDMY(3).texto;
+
     const nuevoPedido = {
       id: `ped-${Date.now()}`,
       codigo: nuevoCodigo,
-      fecha: 'Hoy',
+      fecha: formatearFechaDMY(new Date()),
+      fechaLlegada: llegadaFinal,
       estado: 'En proceso',
       proveedor: PROVEEDORES_POR_TAMANO[tamano],
       tamano,
@@ -444,6 +644,7 @@ export function AppProvider({ children }) {
   // Recibir pedido e ingresar piezas al inventario persistente
   const recibirPedido = (pedidoId) => {
     if (!estaAutenticado) return;
+    const fechaHoy = formatearFechaDMY(new Date());
     setPedidos((prevPedidos) => {
       const pedidosActualizados = prevPedidos.map((ped) => {
         if (ped.id !== pedidoId) return ped;
@@ -467,7 +668,7 @@ export function AppProvider({ children }) {
           });
         });
 
-        return { ...ped, estado: 'Confirmado' };
+        return { ...ped, estado: 'Confirmado', fechaRecepcion: fechaHoy };
       });
 
       storage.setItem(STORAGE_KEYS.PEDIDOS, JSON.stringify(pedidosActualizados));
@@ -477,10 +678,11 @@ export function AppProvider({ children }) {
 
   const cancelarPedido = (pedidoId) => {
     if (!estaAutenticado) return;
+    const fechaCancelacion = formatearFechaDMY(new Date());
     setPedidos((prev) => {
       const actualizados = prev.map((order) => (
         order.id === pedidoId && ['En proceso', 'En Tránsito'].includes(order.estado)
-          ? { ...order, estado: 'Cancelado' }
+          ? { ...order, estado: 'Cancelado', fechaCancelacion }
           : order
       ));
       storage.setItem(STORAGE_KEYS.PEDIDOS, JSON.stringify(actualizados));
@@ -494,18 +696,13 @@ export function AppProvider({ children }) {
       return { exito: false, mensaje: 'Solo el dueño puede restablecer los datos.' };
     }
     try {
-      await storage.multiRemove([
-        STORAGE_KEYS.EMPRESA,
-        STORAGE_KEYS.MAQUINAS,
-        STORAGE_KEYS.MERMAS,
-        STORAGE_KEYS.PEDIDOS,
-        STORAGE_KEYS.ADMIN,
-        STORAGE_KEYS.EQUIPO,
-        STORAGE_KEYS.MANTENIMIENTOS,
-        STORAGE_KEYS.COSTOS_PIEZAS,
-        STORAGE_KEYS.COSTOS_MAQUINAS,
-      ]);
-      setEmpresaSeleccionada(EMPRESAS_DISPONIBLES[0]);
+      const restaurado = await storage.resetOperationalData(DEFAULT_DATABASE_STATE);
+      if (!restaurado) {
+        return { exito: false, mensaje: 'No se pudieron restablecer los datos en SQLite.' };
+      }
+      setEmpresaPrincipal(EMPRESA_INICIAL);
+      setPlantas(PLANTAS_INICIALES);
+      setPlantaSeleccionadaId(PLANTAS_INICIALES[0].id);
       setMaquinas(MAQUINAS_INICIALES);
       setPiezasPerdidas(PIEZAS_PERDIDAS_INICIALES);
       setAdminCreds(null);
@@ -516,25 +713,38 @@ export function AppProvider({ children }) {
       setCostosMaquinas({});
       setEstaAutenticado(false);
       setUsuarioActual(null);
+      return { exito: true };
     } catch (error) {
       console.error('Error al restablecer datos:', error);
+      return { exito: false, mensaje: 'No se pudieron restablecer los datos en SQLite.' };
     }
   };
 
   // --- CONTROL DE ACCESO / SEGURIDAD INDUSTRIAL ---
-  const iniciarSesionTrabajador = (usuario, pin) => {
+  const iniciarSesionTrabajador = async (usuario, pin) => {
     if (!authMigrationReady) return { exito: false, mensaje: 'La actualización de accesos aún no está lista.' };
     if (!adminCreds) return { exito: false, mensaje: 'Primero debe configurarse la cuenta del dueño.' };
-    const miembro = autenticarTrabajador(equipo, usuario, pin);
-    if (miembro) {
+    const nombreUsuario = normalizarUsuario(usuario);
+    const coincidencias = equipo.filter((member) => (
+      member.rol === 'worker' && normalizarUsuario(member.usuario) === nombreUsuario
+    ));
+    if (coincidencias.length !== 1) {
+      return { exito: false, mensaje: 'Usuario o PIN de trabajador incorrecto. Las cuentas antiguas deben actualizar su usuario.' };
+    }
+    try {
+      const miembro = coincidencias[0];
+      if (!await verifyCredential(miembro.credentialHash, pin)) {
+        return { exito: false, mensaje: 'Usuario o PIN de trabajador incorrecto. Las cuentas antiguas deben actualizar su usuario.' };
+      }
       setEstaAutenticado(true);
       setUsuarioActual({ id: miembro.id, nombre: miembro.nombre, rol: 'worker' });
       return { exito: true };
+    } catch {
+      return { exito: false, mensaje: 'No se pudo validar el acceso en SQLite. Inténtalo de nuevo.' };
     }
-    return { exito: false, mensaje: 'Usuario o PIN de trabajador incorrecto. Las cuentas antiguas deben actualizar su usuario.' };
   };
 
-  const crearCuentaDueño = ({ nombre, usuario, clave }) => {
+  const crearCuentaDueño = async ({ nombre, usuario, clave }) => {
     if (!authMigrationReady) {
       return { exito: false, mensaje: 'Completa primero la actualización de accesos.' };
     }
@@ -551,38 +761,48 @@ export function AppProvider({ children }) {
       return { exito: false, mensaje: 'Ese usuario ya está asignado a otra cuenta.' };
     }
     const dueño = { nombre: nombreLimpio, usuario: usuarioLimpio, clave: claveLimpia };
-    setAdminCreds(dueño);
-    storage.setItem(STORAGE_KEYS.ADMIN, JSON.stringify(dueño));
+    const guardado = await storage.setItem(STORAGE_KEYS.ADMIN, JSON.stringify(dueño));
+    if (!guardado) {
+      return { exito: false, mensaje: 'No se pudo guardar la cuenta del dueño en SQLite. Inténtalo de nuevo.' };
+    }
+    const lectura = await storage.getItemResult(STORAGE_KEYS.ADMIN);
+    if (!lectura.exito || !lectura.valor) {
+      return { exito: false, mensaje: 'No se pudo verificar la cuenta del dueño guardada en SQLite.' };
+    }
+    const cuentaSegura = JSON.parse(lectura.valor);
+    setAdminCreds(cuentaSegura);
     setUsuarioActual({ id: 'owner', nombre: dueño.nombre, usuario: dueño.usuario, rol: 'owner' });
     setEstaAutenticado(true);
     return { exito: true };
   };
 
-  const iniciarSesionConCredenciales = (usuario, clave) => {
+  const iniciarSesionConCredenciales = async (usuario, clave) => {
     if (!authMigrationReady) return { exito: false, mensaje: 'La actualización de accesos aún no está lista.' };
     if (!adminCreds) return { exito: false, mensaje: 'Primero debe configurarse la cuenta del dueño.' };
     const nombreUsuario = normalizarUsuario(usuario);
-    if (adminCreds
-      && nombreUsuario === normalizarUsuario(adminCreds.usuario)
-      && typeof clave === 'string'
-      && clave.trim() === adminCreds.clave) {
+    const isOwner = nombreUsuario === normalizarUsuario(adminCreds.usuario);
+    const candidates = isOwner
+      ? [adminCreds]
+      : equipo.filter((member) => (
+        member.rol === 'manager' && normalizarUsuario(member.usuario) === nombreUsuario
+      ));
+    if (candidates.length !== 1) return { exito: false, mensaje: 'Usuario o contraseña incorrectos.' };
+    try {
+      const account = candidates[0];
+      if (!await verifyCredential(account.credentialHash, clave?.trim())) {
+        return { exito: false, mensaje: 'Usuario o contraseña incorrectos.' };
+      }
       setEstaAutenticado(true);
-      setUsuarioActual({ id: 'owner', nombre: adminCreds.nombre || 'Dueño', usuario: adminCreds.usuario, rol: 'owner' });
+      setUsuarioActual({
+        id: account.id || 'owner',
+        nombre: account.nombre || 'Dueño',
+        usuario: account.usuario,
+        rol: isOwner ? 'owner' : 'manager',
+      });
       return { exito: true };
+    } catch {
+      return { exito: false, mensaje: 'No se pudo validar el acceso en SQLite. Inténtalo de nuevo.' };
     }
-    const cuentasConUsuario = equipo.filter((member) => normalizarUsuario(member.usuario) === nombreUsuario);
-    const gerente = cuentasConUsuario.length === 1
-      && cuentasConUsuario[0].rol === 'manager'
-      && typeof clave === 'string'
-      && cuentasConUsuario[0].clave === clave.trim()
-      ? cuentasConUsuario[0]
-      : null;
-    if (gerente) {
-      setEstaAutenticado(true);
-      setUsuarioActual({ id: gerente.id, nombre: gerente.nombre, usuario: gerente.usuario, rol: 'manager' });
-      return { exito: true };
-    }
-    return { exito: false, mensaje: 'Usuario o contraseña incorrectos.' };
   };
 
   const cerrarSesion = () => {
@@ -591,13 +811,15 @@ export function AppProvider({ children }) {
   };
 
   // Validar usuario y contraseña de administrador para cambiar clave
-  const validarCredencialesAdmin = (usuario, clave) => {
+  const validarCredencialesAdmin = async (usuario, clave) => {
     if (!estaAutenticado || usuarioActual?.rol !== 'owner' || !adminCreds
       || typeof usuario !== 'string' || typeof clave !== 'string' || !usuario || !clave) return false;
-    return (
-      normalizarUsuario(usuario) === normalizarUsuario(adminCreds.usuario) &&
-      clave.trim() === adminCreds.clave
-    );
+    if (normalizarUsuario(usuario) !== normalizarUsuario(adminCreds.usuario)) return false;
+    try {
+      return await verifyCredential(adminCreds.credentialHash, clave.trim());
+    } catch {
+      return false;
+    }
   };
 
   // Cambiar credenciales del administrador (opcional)  
@@ -617,8 +839,15 @@ export function AppProvider({ children }) {
       return { exito: false, mensaje: 'Ese usuario ya está asignado a otra cuenta.' };
     }
     const nuevas = { ...(adminCreds || {}), usuario: usuarioLimpio, clave: claveLimpia };
-    setAdminCreds(nuevas);
-    await storage.setItem(STORAGE_KEYS.ADMIN, JSON.stringify(nuevas));
+    const guardado = await storage.setItem(STORAGE_KEYS.ADMIN, JSON.stringify(nuevas));
+    if (!guardado) {
+      return { exito: false, mensaje: 'No se pudieron guardar las credenciales en SQLite.' };
+    }
+    const lectura = await storage.getItemResult(STORAGE_KEYS.ADMIN);
+    if (!lectura.exito || !lectura.valor) {
+      return { exito: false, mensaje: 'No se pudieron verificar las credenciales guardadas en SQLite.' };
+    }
+    setAdminCreds(JSON.parse(lectura.valor));
     return { exito: true };
   };
 
@@ -672,9 +901,18 @@ export function AppProvider({ children }) {
   return (
     <AppContext.Provider
       value={{
-        empresas: EMPRESAS_DISPONIBLES,
+        empresas: empresasCombinadas,
+        empresaPrincipal,
+        plantas,
+        maxPlantas: MAX_PLANTAS,
+        plantaSeleccionada,
         empresaSeleccionada,
         seleccionarEmpresa,
+        seleccionarPlanta,
+        actualizarEmpresaPrincipal,
+        crearPlanta,
+        editarPlanta,
+        borrarPlanta,
         maquinas: estaAutenticado ? maquinas : [],
         piezasPerdidas: estaAutenticado ? piezasPerdidas : {},
         pedidos: estaAutenticado ? pedidos : [],
