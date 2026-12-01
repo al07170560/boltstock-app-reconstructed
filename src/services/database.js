@@ -4,6 +4,7 @@ import * as SQLite from 'expo-sqlite';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { STATE_KEYS, STORAGE_KEYS, LEGACY_KEYS } from '../database/keys';
 import { buildRelationalProjection } from '../database/relationalProjection';
+import { diffRows } from '../database/projectionDiff';
 
 const DATABASE_NAME = 'boltstock-recovered-apk-v1.db';
 const DATABASE_MIGRATION_KEY = '__boltstock_sqlite_migration_v1__';
@@ -34,7 +35,7 @@ CREATE TABLE IF NOT EXISTS maquinas (
   FOREIGN KEY (planta_id) REFERENCES plantas(id) ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS piezas (
-  id TEXT PRIMARY KEY, maquina_id TEXT NOT NULL, sku TEXT NOT NULL,
+  id TEXT PRIMARY KEY, maquina_id TEXT NOT NULL, sku TEXT NOT NULL UNIQUE,
   nombre TEXT NOT NULL, stock INTEGER NOT NULL DEFAULT 0 CHECK (stock >= 0),
   stock_minimo INTEGER NOT NULL DEFAULT 0 CHECK (stock_minimo >= 0),
   unidad TEXT NOT NULL DEFAULT 'Piezas',
@@ -239,75 +240,94 @@ async function saveTeam(db, value) {
   }
 }
 
+// Tablas de dominio en orden padre -> hijo, con sus columnas en el mismo
+// orden usado por los INSERT/UPDATE parametrizados. `filas` extrae del
+// proyecto la lista de objetos a sincronizar con esa tabla.
+const TABLAS_RELACIONALES = [
+  { tabla: 'empresa', columnas: ['id', 'nombre', 'sector'], filas: (p) => [p.company] },
+  {
+    tabla: 'plantas',
+    columnas: ['id', 'empresa_id', 'nombre', 'codigo', 'terminal', 'activa'],
+    filas: (p) => p.plants,
+  },
+  {
+    tabla: 'maquinas',
+    columnas: ['id', 'planta_id', 'tag', 'nombre', 'detalles', 'costo_hora_detenida'],
+    filas: (p) => p.machines,
+  },
+  {
+    tabla: 'piezas',
+    columnas: ['id', 'maquina_id', 'sku', 'nombre', 'stock', 'stock_minimo', 'unidad', 'tamano', 'costo_unitario'],
+    filas: (p) => p.parts,
+  },
+  {
+    tabla: 'mermas',
+    columnas: ['id', 'pieza_id', 'categoria', 'cantidad', 'causa', 'fecha', 'registrado_por'],
+    filas: (p) => p.mermas,
+  },
+  {
+    tabla: 'mantenimientos',
+    columnas: [
+      'id', 'maquina_id', 'pieza_id', 'cantidad_reemplazada', 'horas_detenidas',
+      'piezas_perdidas', 'causa', 'fecha', 'registrado_por',
+    ],
+    filas: (p) => p.mantenimientos,
+  },
+  {
+    tabla: 'pedidos',
+    columnas: [
+      'id', 'planta_id', 'codigo', 'proveedor', 'tamano', 'estado',
+      'fecha_creacion', 'fecha_llegada', 'fecha_recepcion', 'fecha_cancelacion',
+    ],
+    filas: (p) => p.pedidos,
+  },
+  {
+    tabla: 'pedido_items',
+    columnas: ['id', 'pedido_id', 'pieza_id', 'sku', 'nombre', 'cantidad'],
+    filas: (p) => p.pedidoItems,
+  },
+];
+
+// Sustituye el patrón anterior (borrar las 8 tablas completas y reinsertar
+// todo en cada escritura) por una sincronización puntual: por cada tabla se
+// compara lo que ya hay contra lo que se necesita (diffRows, en
+// projectionDiff.js, es una función pura y con pruebas propias) y solo se
+// borra/inserta/actualiza lo que realmente cambió. Esto evita reescribir el
+// historial completo de mermas, mantenimientos y pedidos en operaciones que
+// solo tocan una pieza, y permite reintentos seguros: si nada cambió, la
+// sincronización de esa tabla no ejecuta ningún SQL.
 async function replaceRelationalProjection(db, state) {
   const projection = buildRelationalProjection(state);
-  await db.runAsync('DELETE FROM pedido_items');
-  await db.runAsync('DELETE FROM pedidos');
-  await db.runAsync('DELETE FROM mermas');
-  await db.runAsync('DELETE FROM mantenimientos');
-  await db.runAsync('DELETE FROM piezas');
-  await db.runAsync('DELETE FROM maquinas');
-  await db.runAsync('DELETE FROM plantas');
-  await db.runAsync('DELETE FROM empresa');
 
-  await db.runAsync(
-    'INSERT INTO empresa (id, nombre, sector) VALUES (?, ?, ?)',
-    projection.company.id,
-    projection.company.nombre,
-    projection.company.sector
-  );
-  for (const plant of projection.plants) {
-    await db.runAsync(
-      'INSERT INTO plantas (id, empresa_id, nombre, codigo, terminal, activa) VALUES (?, ?, ?, ?, ?, ?)',
-      plant.id, plant.empresa_id, plant.nombre, plant.codigo, plant.terminal, plant.activa
-    );
+  // Se borra en orden hijo -> padre para no depender de que CASCADE resuelva
+  // el orden; se inserta/actualiza en orden padre -> hijo para respetar las
+  // llaves foráneas en la propia transacción.
+  for (const { tabla, columnas, filas } of [...TABLAS_RELACIONALES].reverse()) {
+    const actuales = await db.getAllAsync(`SELECT * FROM ${tabla}`);
+    const deseadas = filas(projection).filter(Boolean);
+    const { aBorrar } = diffRows(actuales, deseadas, { columnas });
+    for (const id of aBorrar) {
+      await db.runAsync(`DELETE FROM ${tabla} WHERE id = ?`, id);
+    }
   }
-  for (const machine of projection.machines) {
-    await db.runAsync(
-      `INSERT INTO maquinas (id, planta_id, tag, nombre, detalles, costo_hora_detenida)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-      machine.id, machine.planta_id, machine.tag, machine.nombre, machine.detalles, machine.costo_hora_detenida
-    );
-  }
-  for (const part of projection.parts) {
-    await db.runAsync(
-      `INSERT INTO piezas (id, maquina_id, sku, nombre, stock, stock_minimo, unidad, tamano, costo_unitario)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      part.id, part.maquina_id, part.sku, part.nombre, part.stock, part.stock_minimo,
-      part.unidad, part.tamano, part.costo_unitario
-    );
-  }
-  for (const loss of projection.mermas) {
-    await db.runAsync(
-      `INSERT INTO mermas (id, pieza_id, categoria, cantidad, causa, fecha, registrado_por)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      loss.id, loss.pieza_id, loss.categoria, loss.cantidad, loss.causa, loss.fecha, loss.registrado_por
-    );
-  }
-  for (const maintenance of projection.mantenimientos) {
-    await db.runAsync(
-      `INSERT INTO mantenimientos
-       (id, maquina_id, pieza_id, cantidad_reemplazada, horas_detenidas, piezas_perdidas, causa, fecha, registrado_por)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      maintenance.id, maintenance.maquina_id, maintenance.pieza_id,
-      maintenance.cantidad_reemplazada, maintenance.horas_detenidas, maintenance.piezas_perdidas,
-      maintenance.causa, maintenance.fecha, maintenance.registrado_por
-    );
-  }
-  for (const order of projection.pedidos) {
-    await db.runAsync(
-      `INSERT INTO pedidos
-       (id, planta_id, codigo, proveedor, tamano, estado, fecha_creacion, fecha_llegada, fecha_recepcion, fecha_cancelacion)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      order.id, order.planta_id, order.codigo, order.proveedor, order.tamano, order.estado,
-      order.fecha_creacion, order.fecha_llegada, order.fecha_recepcion, order.fecha_cancelacion
-    );
-  }
-  for (const item of projection.pedidoItems) {
-    await db.runAsync(
-      'INSERT INTO pedido_items (id, pedido_id, pieza_id, sku, nombre, cantidad) VALUES (?, ?, ?, ?, ?, ?)',
-      item.id, item.pedido_id, item.pieza_id, item.sku, item.nombre, item.cantidad
-    );
+
+  for (const { tabla, columnas, filas } of TABLAS_RELACIONALES) {
+    const actuales = await db.getAllAsync(`SELECT * FROM ${tabla}`);
+    const deseadas = filas(projection).filter(Boolean);
+    const { aInsertar, aActualizar } = diffRows(actuales, deseadas, { columnas });
+
+    for (const fila of aInsertar) {
+      const marcadores = columnas.map(() => '?').join(', ');
+      await db.runAsync(
+        `INSERT INTO ${tabla} (${columnas.join(', ')}) VALUES (${marcadores})`,
+        ...columnas.map((columna) => fila[columna] ?? null)
+      );
+    }
+    for (const fila of aActualizar) {
+      const asignaciones = columnas.filter((c) => c !== 'id').map((c) => `${c} = ?`).join(', ');
+      const valores = columnas.filter((c) => c !== 'id').map((columna) => fila[columna] ?? null);
+      await db.runAsync(`UPDATE ${tabla} SET ${asignaciones} WHERE id = ?`, ...valores, fila.id);
+    }
   }
 }
 
@@ -484,6 +504,40 @@ export const storage = {
       return true;
     } catch (error) {
       reportStorageError(error, `write ${key}`);
+      return false;
+    }
+  }),
+
+  // Escribe varias claves de app_state y sincroniza la proyección relacional
+  // una sola vez, dentro de una única transacción SQLite. Se usa cuando una
+  // acción de negocio debe guardar más de una clave a la vez de forma
+  // indivisible -por ejemplo, confirmar un pedido y sumar el stock recibido:
+  // ambas cosas quedan guardadas juntas o ninguna de las dos queda guardada.
+  setItems: async (entries) => serialized(async () => {
+    const keys = Object.keys(entries || {});
+    try {
+      if (keys.some((key) => key === STORAGE_KEYS.ADMIN || key === STORAGE_KEYS.EQUIPO)) {
+        throw new Error('setItems no admite credenciales; usa setItem para ADMIN/EQUIPO.');
+      }
+      if (keys.some((key) => typeof entries[key] !== 'string')) {
+        throw new Error('SQLite requiere guardar valores de texto.');
+      }
+      const db = await openDatabase();
+      await db.withTransactionAsync(async () => {
+        for (const key of keys) {
+          await db.runAsync(
+            'INSERT INTO app_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+            key,
+            entries[key]
+          );
+        }
+        if (keys.some((key) => STATE_KEYS.includes(key))) {
+          await replaceRelationalProjection(db, parseStateRows(await readStateRows(db)));
+        }
+      });
+      return true;
+    } catch (error) {
+      reportStorageError(error, `write multiple keys (${keys.join(', ')})`);
       return false;
     }
   }),

@@ -17,7 +17,24 @@ const {
   agregarPlanta,
   actualizarPlanta,
   eliminarPlanta,
+  buscarPiezaPorSku,
+  recibirPedidoEnCatalogo,
 } = require('./businessRules');
+
+function maquinasDePrueba() {
+  return [
+    {
+      id: 'maq-1',
+      tag: 'M-1',
+      piezas: [{ id: 'pieza-1', sku: 'SKU-1', nombre: 'Filtro', stock: 10, stockMinimo: 2 }],
+    },
+    {
+      id: 'maq-2',
+      tag: 'M-2',
+      piezas: [{ id: 'pieza-2', sku: 'SKU-2', nombre: 'Correa', stock: 3, stockMinimo: 1 }],
+    },
+  ];
+}
 
 test('limits financial views to supervisors and manager creation to the owner', () => {
   assert.equal(puedeVerCostos('worker'), false);
@@ -231,4 +248,72 @@ test('enforces a maximum of 3 plants per company and at least 1 active plant', (
   assert.equal(del2.exito, true);
   const delLast = eliminarPlanta({ plantas: del2.plantasActualizadas, id: 'p1' });
   assert.equal(delLast.exito, false);
+});
+
+test('finds a part by SKU across every machine without ambiguity', () => {
+  const maquinas = maquinasDePrueba();
+  const encontrada = buscarPiezaPorSku(maquinas, 'sku-2');
+  assert.equal(encontrada.pieza.id, 'pieza-2');
+  assert.equal(encontrada.maquina.id, 'maq-2');
+  assert.equal(buscarPiezaPorSku(maquinas, 'SKU-999'), null);
+});
+
+test('receiving a confirmed order by id adds stock to the exact part, not by matching names', () => {
+  const maquinas = maquinasDePrueba();
+  const pedido = {
+    id: 'ped-1',
+    estado: 'En proceso',
+    items: [{ piezaId: 'pieza-1', sku: 'SKU-1', nombre: 'Otro nombre cualquiera', cantidad: 5 }],
+  };
+  const resultado = recibirPedidoEnCatalogo({ maquinas, pedido, fecha: '28/11/2026' });
+
+  assert.equal(resultado.exito, true);
+  assert.equal(resultado.aplicado, true);
+  assert.equal(resultado.pedidoActualizado.estado, 'Confirmado');
+  assert.equal(resultado.pedidoActualizado.fechaRecepcion, '28/11/2026');
+  const piezaActualizada = resultado.maquinasActualizadas[0].piezas[0];
+  assert.equal(piezaActualizada.stock, 15);
+  // El original no se muta: sigue en 10.
+  assert.equal(maquinas[0].piezas[0].stock, 10);
+});
+
+test('receiving an order created before piezaId existed still finds the part by its unique SKU', () => {
+  const maquinas = maquinasDePrueba();
+  const pedido = {
+    id: 'ped-legacy',
+    estado: 'En proceso',
+    items: [{ sku: 'SKU-2', nombre: 'Correa', cantidad: 4 }],
+  };
+  const resultado = recibirPedidoEnCatalogo({ maquinas, pedido, fecha: '28/11/2026' });
+  assert.equal(resultado.maquinasActualizadas[1].piezas[0].stock, 7);
+});
+
+test('receiving an order with an unknown free-form SKU catalogs it instead of losing the stock (CP-MER-04)', () => {
+  const maquinas = maquinasDePrueba();
+  const pedido = {
+    id: 'ped-libre',
+    estado: 'En proceso',
+    items: [{ sku: 'SKU-NUEVO-999', nombre: 'Pieza Industrial (SKU-NUEVO-999)', cantidad: 6, tamano: 'mediana' }],
+  };
+  const resultado = recibirPedidoEnCatalogo({ maquinas, pedido, fecha: '28/11/2026' });
+
+  assert.equal(resultado.exito, true);
+  const piezasMaq1 = resultado.maquinasActualizadas[0].piezas;
+  assert.equal(piezasMaq1.length, 2);
+  const nueva = piezasMaq1.find((p) => p.sku === 'SKU-NUEVO-999');
+  assert.ok(nueva, 'la pieza con SKU libre debe quedar catalogada, no perderse');
+  assert.equal(nueva.stock, 6);
+  assert.equal(nueva.sinCatalogar, true);
+  assert.equal(nueva.tamano, 'mediana');
+});
+
+test('receiving an already confirmed or cancelled order is a safe no-op (idempotent retries)', () => {
+  const maquinas = maquinasDePrueba();
+  const pedidoConfirmado = { id: 'ped-2', estado: 'Confirmado', items: [{ piezaId: 'pieza-1', cantidad: 99 }] };
+  const resultado = recibirPedidoEnCatalogo({ maquinas, pedido: pedidoConfirmado, fecha: '28/11/2026' });
+
+  assert.equal(resultado.exito, true);
+  assert.equal(resultado.aplicado, false);
+  assert.equal(resultado.maquinasActualizadas[0].piezas[0].stock, 10);
+  assert.equal(resultado.pedidoActualizado, pedidoConfirmado);
 });

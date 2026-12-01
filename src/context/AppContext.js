@@ -27,6 +27,8 @@ import {
   normalizarUsuario,
   usuarioDisponible,
   crearCuentaEquipo,
+  buscarPiezaPorSku,
+  recibirPedidoEnCatalogo,
 } from '../domain/businessRules';
 import {
   EMPRESA_INICIAL,
@@ -616,6 +618,10 @@ export function AppProvider({ children }) {
       ? fechaLlegada.trim()
       : sumarDiasDMY(3).texto;
 
+    // Si el SKU ya está catalogado se guarda también su id: así la recepción
+    // identifica la pieza exacta sin tener que adivinar por nombre o SKU.
+    const piezaCatalogada = buscarPiezaPorSku(maquinas, sku);
+
     const nuevoPedido = {
       id: `ped-${Date.now()}`,
       codigo: nuevoCodigo,
@@ -626,9 +632,11 @@ export function AppProvider({ children }) {
       tamano,
       items: [
         {
+          piezaId: piezaCatalogada?.pieza.id || null,
           sku: sku || 'SKU-AUTO',
           nombre: nombre || 'Repuesto Taller',
           cantidad: cantidadValidada,
+          tamano,
         },
       ],
     };
@@ -641,39 +649,40 @@ export function AppProvider({ children }) {
     return true;
   };
 
-  // Recibir pedido e ingresar piezas al inventario persistente
-  const recibirPedido = (pedidoId) => {
-    if (!estaAutenticado) return;
+  // Recibir pedido e ingresar piezas al inventario persistente.
+  // Usa recibirPedidoEnCatalogo (domain/businessRules.js): identifica la
+  // pieza por id o, si no lo tiene (pedidos antiguos), por SKU -único en todo
+  // el catálogo-; si el código no existe en ningún lado lo da de alta en vez
+  // de perder las unidades recibidas (ver CP-MER-04). El pedido y el stock se
+  // guardan juntos en una sola escritura (storage.setItems), así quedan
+  // siempre coherentes entre sí aunque la app se cierre a mitad del proceso.
+  // Si el pedido ya estaba confirmado/cancelado, no hace nada: es seguro
+  // volver a llamarla (reintentos).
+  const recibirPedido = async (pedidoId) => {
+    if (!estaAutenticado) return { exito: false, mensaje: 'Inicia sesión para continuar.' };
+    const pedido = pedidos.find((p) => p.id === pedidoId);
+    if (!pedido) return { exito: false, mensaje: 'No se encontró el pedido indicado.' };
+
     const fechaHoy = formatearFechaDMY(new Date());
-    setPedidos((prevPedidos) => {
-      const pedidosActualizados = prevPedidos.map((ped) => {
-        if (ped.id !== pedidoId) return ped;
-        if (['Confirmado', 'Recibido', 'Cancelado'].includes(ped.estado)) return ped;
+    const resultado = recibirPedidoEnCatalogo({ maquinas, pedido, fecha: fechaHoy });
+    if (!resultado.exito) return resultado;
+    if (!resultado.aplicado) return { exito: true };
 
-        // Aumentar stock de cada ítem
-        ped.items.forEach((item) => {
-          setMaquinas((prevMaq) => {
-            const maqActualizadas = prevMaq.map((maq) => ({
-              ...maq,
-              piezas: maq.piezas.map((p) => {
-                if (p.sku === item.sku || p.nombre === item.nombre) {
-                  return { ...p, stock: p.stock + item.cantidad };
-                }
-                return p;
-              }),
-            }));
+    const pedidosActualizados = pedidos.map((p) => (
+      p.id === pedidoId ? resultado.pedidoActualizado : p
+    ));
 
-            storage.setItem(STORAGE_KEYS.MAQUINAS, JSON.stringify(maqActualizadas));
-            return maqActualizadas;
-          });
-        });
-
-        return { ...ped, estado: 'Confirmado', fechaRecepcion: fechaHoy };
-      });
-
-      storage.setItem(STORAGE_KEYS.PEDIDOS, JSON.stringify(pedidosActualizados));
-      return pedidosActualizados;
+    const guardado = await storage.setItems({
+      [STORAGE_KEYS.PEDIDOS]: JSON.stringify(pedidosActualizados),
+      [STORAGE_KEYS.MAQUINAS]: JSON.stringify(resultado.maquinasActualizadas),
     });
+    if (!guardado) {
+      return { exito: false, mensaje: 'No se pudo guardar la recepción del pedido. Inténtalo de nuevo.' };
+    }
+
+    setPedidos(pedidosActualizados);
+    setMaquinas(resultado.maquinasActualizadas);
+    return { exito: true };
   };
 
   const cancelarPedido = (pedidoId) => {

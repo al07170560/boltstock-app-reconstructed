@@ -51,7 +51,7 @@ CREATE TABLE IF NOT EXISTS maquinas (
 CREATE TABLE IF NOT EXISTS piezas (
   id TEXT PRIMARY KEY,
   maquina_id TEXT NOT NULL,
-  sku TEXT NOT NULL,
+  sku TEXT NOT NULL UNIQUE,
   nombre TEXT NOT NULL,
   stock INTEGER NOT NULL DEFAULT 0 CHECK (stock >= 0),
   stock_minimo INTEGER NOT NULL DEFAULT 0 CHECK (stock_minimo >= 0),

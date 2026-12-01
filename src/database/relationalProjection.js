@@ -118,6 +118,23 @@ function buildRelationalProjection(state) {
 
   if (machines.length === 0) throw new Error('La base requiere al menos una máquina.');
 
+  // El SKU debe ser único en todo el catálogo: los pedidos y las mermas lo
+  // usan para identificar la pieza sin ambigüedad (ver domain/businessRules.js
+  // recibirPedidoEnCatalogo). Se detecta aquí, antes de tocar SQLite, para dar
+  // un mensaje claro en vez de que falle la restricción UNIQUE a mitad de la
+  // transacción.
+  const skuVistos = new Map();
+  parts.forEach((part) => {
+    const anterior = skuVistos.get(part.sku);
+    if (anterior && anterior !== part.id) {
+      throw new Error(
+        `SKU duplicado en el catálogo: "${part.sku}" está asignado a las piezas ${anterior} y ${part.id}. `
+        + 'Cada SKU debe pertenecer a una sola pieza.'
+      );
+    }
+    skuVistos.set(part.sku, part.id);
+  });
+
   const ensureMachine = (id, name, tag) => {
     if (machineById.has(id)) return machineById.get(id);
     const machineTag = (tag && !machines.some((machine) => machine.tag === tag))

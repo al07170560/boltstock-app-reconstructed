@@ -251,6 +251,99 @@ function sumarDiasDMY(dias = 3, base = new Date()) {
   return { dia, mes, anio, texto: `${dia}/${mes}/${anio}` };
 }
 
+// Busca una pieza por SKU en todo el catálogo (todas las máquinas). El SKU es
+// único en todo el catálogo (ver schema.sql / migración Postgres 02), así que
+// esta búsqueda nunca es ambigua: encuentra como máximo una coincidencia.
+function buscarPiezaPorSku(maquinas, sku) {
+  const buscado = typeof sku === 'string' ? sku.trim().toUpperCase() : '';
+  if (!buscado || !Array.isArray(maquinas)) return null;
+  for (const maquina of maquinas) {
+    const pieza = (maquina.piezas || []).find(
+      (p) => typeof p.sku === 'string' && p.sku.trim().toUpperCase() === buscado
+    );
+    if (pieza) return { maquina, pieza };
+  }
+  return null;
+}
+
+// Da de alta en el catálogo un código que llegó en un pedido pero que no
+// corresponde a ninguna pieza existente (SKU libre, igual que CP-MER-04 en la
+// captura de mermas). En vez de perder las unidades recibidas, se crea una
+// pieza nueva adjunta a la primera máquina disponible -la misma convención ya
+// usada para datos históricos en relationalProjection.ensurePart- y se marca
+// como pendiente de reclasificar.
+function crearPiezaDesdeCodigoLibre({ maquinas, sku, nombre, cantidad, tamano }) {
+  const maquinaDestino = Array.isArray(maquinas) ? maquinas[0] : null;
+  const skuLimpio = typeof sku === 'string' ? sku.trim().toUpperCase() : '';
+  if (!maquinaDestino || !skuLimpio) return null;
+  const pieza = {
+    id: `pieza-libre-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    sku: skuLimpio,
+    nombre: (typeof nombre === 'string' && nombre.trim()) || skuLimpio,
+    stock: Math.max(0, Number(cantidad) || 0),
+    stockMinimo: 0,
+    unidad: 'Piezas',
+    tamano: ['pequena', 'mediana', 'grande'].includes(tamano) ? tamano : null,
+    sinCatalogar: true,
+  };
+  return { maquinaId: maquinaDestino.id, pieza };
+}
+
+// Aplica la recepción de un pedido al catálogo: suma el stock recibido a la
+// pieza correspondiente de cada línea, identificándola por id cuando el
+// pedido ya lo guarda y, si no, por SKU (ya es seguro porque el SKU es único
+// en todo el catálogo). Si el código no existe en ningún lado -pedido creado
+// con un SKU libre que nunca se catalogó- da de alta la pieza en vez de
+// perder las unidades recibidas. No decide por nombre: evita adivinar entre
+// coincidencias ambiguas.
+function recibirPedidoEnCatalogo({ maquinas, pedido, fecha }) {
+  if (!pedido) return { exito: false, mensaje: 'No se encontró el pedido indicado.' };
+  if (['Confirmado', 'Recibido', 'Cancelado'].includes(pedido.estado)) {
+    // Ya se procesó antes: no reaplicar el movimiento (reintentos seguros).
+    return { exito: true, aplicado: false, maquinasActualizadas: maquinas, pedidoActualizado: pedido };
+  }
+
+  const maquinasActualizadas = (maquinas || []).map((maquina) => ({
+    ...maquina,
+    piezas: (maquina.piezas || []).map((pieza) => ({ ...pieza })),
+  }));
+  const porId = new Map();
+  maquinasActualizadas.forEach((maquina) => {
+    maquina.piezas.forEach((pieza) => porId.set(pieza.id, { maquina, pieza }));
+  });
+
+  (pedido.items || []).forEach((item) => {
+    const cantidad = Number(item.cantidad) || 0;
+    if (cantidad <= 0) return;
+
+    let objetivo = item.piezaId ? porId.get(item.piezaId) : null;
+    if (!objetivo) {
+      const porSku = buscarPiezaPorSku(maquinasActualizadas, item.sku);
+      if (porSku) objetivo = porSku;
+    }
+
+    if (objetivo) {
+      objetivo.pieza.stock = (Number(objetivo.pieza.stock) || 0) + cantidad;
+      return;
+    }
+
+    const creado = crearPiezaDesdeCodigoLibre({
+      maquinas: maquinasActualizadas,
+      sku: item.sku,
+      nombre: item.nombre,
+      cantidad,
+      tamano: item.tamano,
+    });
+    if (!creado) return;
+    const maquinaDestino = maquinasActualizadas.find((m) => m.id === creado.maquinaId);
+    maquinaDestino.piezas.push(creado.pieza);
+    porId.set(creado.pieza.id, { maquina: maquinaDestino, pieza: creado.pieza });
+  });
+
+  const pedidoActualizado = { ...pedido, estado: 'Confirmado', fechaRecepcion: fecha };
+  return { exito: true, aplicado: true, maquinasActualizadas, pedidoActualizado };
+}
+
 function validarFechaDMY(dia, mes, anio) {
   const d = Number(dia);
   const m = Number(mes);
@@ -290,4 +383,7 @@ module.exports = {
   formatearFechaDMY,
   sumarDiasDMY,
   validarFechaDMY,
+  buscarPiezaPorSku,
+  crearPiezaDesdeCodigoLibre,
+  recibirPedidoEnCatalogo,
 };
