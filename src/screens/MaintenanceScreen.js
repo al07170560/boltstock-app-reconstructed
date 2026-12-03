@@ -14,12 +14,12 @@ export default function MaintenanceScreen({ navigation }) {
   const [causa, setCausa] = useState('');
   const machine = maquinas.find((item) => item.id === maquinaId);
 
-  const guardar = () => {
+  const guardar = async () => {
     if (!horas.trim()) {
       Alert.alert('Falta el tiempo', 'Registra cuántas horas estuvo detenida la máquina; puedes indicar 0 si no hubo paro.');
       return;
     }
-    const result = registrarMantenimiento({
+    const result = await registrarMantenimiento({
       maquinaId,
       piezaId,
       cantidadReemplazada: Number(cantidad),

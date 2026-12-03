@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo, useRef } from 'react';
 import { Alert, View, ActivityIndicator, Text, StyleSheet } from 'react-native';
 import {
   initializeDatabase,
@@ -7,6 +7,41 @@ import {
   verifyCredential,
 } from '../services/storage';
 import { ejecutarLimpiezaDeAccesos } from '../services/accessMigration';
+import { supabase, supabaseConfigurado } from '../services/supabase/client';
+import {
+  cargarPerfil,
+  cerrarSesionNube,
+  iniciarSesionEmail,
+  iniciarSesionTrabajadorNube,
+  registrarDueno,
+  sesionActual,
+} from '../services/supabase/auth';
+import {
+  actualizarTamanoPiezaNube,
+  borrarPlantaNube,
+  cargarCatalogoNube,
+  crearPlantaNube,
+  editarPlantaNube,
+  guardarCostoMaquinaNube,
+  guardarCostoPiezaNube,
+  guardarEmpresaNube,
+} from '../services/supabase/catalog';
+import { guardarStockNube } from '../services/supabase/stock';
+import {
+  cargarMantenimientosNube,
+  cargarMermasNube,
+  cargarPedidosNube,
+  cancelarPedidoNube,
+  confirmarPedidoNube,
+  crearPedidoNube,
+  registrarMantenimientoNube,
+  registrarMermaNube,
+} from '../services/supabase/operations';
+import {
+  cargarEquipoNube,
+  crearMiembroEquipo,
+  eliminarMiembroNube,
+} from '../services/supabase/team';
 import { STORAGE_KEYS } from '../database/keys';
 import { COLORS } from '../constants/colors';
 import {
@@ -82,6 +117,10 @@ export function AppProvider({ children }) {
   const [usuarioActual, setUsuarioActual] = useState(null);
   const [authMigrationReady, setAuthMigrationReady] = useState(false);
   const [authMigrationError, setAuthMigrationError] = useState('');
+  const [modoNube, setModoNube] = useState(false);
+  const [sincronizandoNube, setSincronizandoNube] = useState(false);
+  const [errorNube, setErrorNube] = useState('');
+  const [ultimaSyncNube, setUltimaSyncNube] = useState(null);
 
   // 1. CARGA INICIAL DESDE ALMACENAMIENTO LOCAL
   useEffect(() => {
@@ -288,37 +327,91 @@ export function AppProvider({ children }) {
     };
     setEmpresaPrincipal(actualizada);
     storage.setItem(STORAGE_KEYS.EMPRESA_INFO, JSON.stringify(actualizada));
+    if (modoNube) {
+      guardarEmpresaNube({ nombre: actualizada.nombre, sector: actualizada.sector }).catch((error) => {
+        Alert.alert('No se pudo guardar en Supabase', `${error.message} El cambio quedó solo en este dispositivo.`);
+      });
+    }
     return { exito: true };
   };
 
-  const crearPlanta = ({ nombre, codigo }) => {
+  const crearPlanta = async ({ nombre, codigo }) => {
     if (!estaAutenticado || !puedeAdministrarEquipo(usuarioActual?.rol)) {
       return { exito: false, mensaje: 'Solo dueño o gerente pueden agregar plantas.' };
     }
     const res = agregarPlanta({ plantas, nombre, codigo });
     if (!res.exito) return res;
+
+    if (modoNube) {
+      try {
+        const plantaNube = await crearPlantaNube({
+          empresaId: empresaPrincipal.id,
+          nombre: res.planta.nombre,
+          codigo: res.planta.codigo,
+          terminal: res.planta.terminal,
+        });
+        const plantasActualizadas = [...plantas, {
+          id: plantaNube.id,
+          nombre: plantaNube.nombre,
+          codigo: plantaNube.codigo,
+          terminal: plantaNube.terminal,
+        }];
+        setPlantas(plantasActualizadas);
+        await storage.setItem(STORAGE_KEYS.PLANTAS, JSON.stringify(plantasActualizadas));
+        return { exito: true, planta: plantasActualizadas[plantasActualizadas.length - 1] };
+      } catch (error) {
+        return { exito: false, mensaje: error.message };
+      }
+    }
+
     setPlantas(res.plantasActualizadas);
     storage.setItem(STORAGE_KEYS.PLANTAS, JSON.stringify(res.plantasActualizadas));
     return { exito: true, planta: res.planta };
   };
 
-  const editarPlanta = ({ id, nombre, codigo }) => {
+  const editarPlanta = async ({ id, nombre, codigo }) => {
     if (!estaAutenticado || !puedeAdministrarEquipo(usuarioActual?.rol)) {
       return { exito: false, mensaje: 'Solo dueño o gerente pueden editar plantas.' };
     }
     const res = actualizarPlanta({ plantas, id, nombre, codigo });
     if (!res.exito) return res;
+
+    if (modoNube) {
+      try {
+        const planta = res.plantasActualizadas.find((item) => item.id === id);
+        await editarPlantaNube(id, {
+          nombre: planta.nombre,
+          codigo: planta.codigo,
+          terminal: planta.terminal,
+        });
+        setPlantas(res.plantasActualizadas);
+        await storage.setItem(STORAGE_KEYS.PLANTAS, JSON.stringify(res.plantasActualizadas));
+        return { exito: true };
+      } catch (error) {
+        return { exito: false, mensaje: error.message };
+      }
+    }
+
     setPlantas(res.plantasActualizadas);
     storage.setItem(STORAGE_KEYS.PLANTAS, JSON.stringify(res.plantasActualizadas));
     return { exito: true };
   };
 
-  const borrarPlanta = (id) => {
+  const borrarPlanta = async (id) => {
     if (!estaAutenticado || !puedeAdministrarEquipo(usuarioActual?.rol)) {
       return { exito: false, mensaje: 'Solo dueño o gerente pueden eliminar plantas.' };
     }
     const res = eliminarPlanta({ plantas, id });
     if (!res.exito) return res;
+
+    if (modoNube) {
+      try {
+        await borrarPlantaNube(id);
+      } catch (error) {
+        return { exito: false, mensaje: error.message };
+      }
+    }
+
     setPlantas(res.plantasActualizadas);
     storage.setItem(STORAGE_KEYS.PLANTAS, JSON.stringify(res.plantasActualizadas));
     if (plantaSeleccionadaId === id) {
@@ -332,6 +425,11 @@ export function AppProvider({ children }) {
   // Modificar stock manualmente (+1, -1 o delta) y persistir
   const modificarStock = (maquinaId, piezaId, delta) => {
     if (!estaAutenticado) return;
+    const piezaActual = maquinas
+      .find((maquina) => maquina.id === maquinaId)
+      ?.piezas.find((pieza) => pieza.id === piezaId);
+    const stockObjetivo = piezaActual ? Math.max(0, piezaActual.stock + delta) : null;
+
     setMaquinas((prevMaquinas) => {
       const actualizadas = prevMaquinas.map((maq) => {
         if (maq.id !== maquinaId) return maq;
@@ -348,6 +446,15 @@ export function AppProvider({ children }) {
       storage.setItem(STORAGE_KEYS.MAQUINAS, JSON.stringify(actualizadas));
       return actualizadas;
     });
+
+    if (modoNube && stockObjetivo !== null) {
+      guardarStockNube(piezaId, stockObjetivo).catch((error) => {
+        Alert.alert(
+          'Sin conexión con Supabase',
+          `${error.message} El cambio quedó solo en este dispositivo; vuelve a sincronizar cuando recuperes la conexión.`
+        );
+      });
+    }
   };
 
   const guardarEquipo = async (actualizado) => {
@@ -463,7 +570,18 @@ export function AppProvider({ children }) {
     return ejecutarResetDeAccesos();
   };
 
-  const crearUsuarioEquipo = async ({ nombre, rol, usuario, clave, pin }) => {
+  const crearUsuarioEquipo = async ({ nombre, rol, usuario, clave, pin, email }) => {
+    if (modoNube) {
+      try {
+        await crearMiembroEquipo({ nombre, rol, usuario, clave, pin, email });
+        const equipoNube = await cargarEquipoNube();
+        setEquipo(equipoNube);
+        return { exito: true };
+      } catch (error) {
+        return { exito: false, mensaje: error.message };
+      }
+    }
+
     const result = crearCuentaEquipo({
       equipo,
       rolActor: authMigrationReady && estaAutenticado ? usuarioActual?.rol : null,
@@ -482,6 +600,17 @@ export function AppProvider({ children }) {
   };
 
   const eliminarUsuarioEquipo = async (id) => {
+    if (modoNube) {
+      try {
+        await eliminarMiembroNube(id);
+        const equipoNube = await cargarEquipoNube();
+        setEquipo(equipoNube);
+        return { exito: true };
+      } catch (error) {
+        return { exito: false, mensaje: error.message };
+      }
+    }
+
     const miembro = equipo.find((item) => item.id === id);
     if (!authMigrationReady || !estaAutenticado || !puedeAdministrarEquipo(usuarioActual?.rol)
       || (usuarioActual?.rol === 'manager' && miembro?.rol !== 'worker')) {
@@ -504,10 +633,15 @@ export function AppProvider({ children }) {
       storage.setItem(STORAGE_KEYS.MAQUINAS, JSON.stringify(actualizadas));
       return actualizadas;
     });
+    if (modoNube) {
+      actualizarTamanoPiezaNube(piezaId, tamano).catch((error) => {
+        Alert.alert('No se pudo clasificar en Supabase', `${error.message} El cambio quedó solo en este dispositivo.`);
+      });
+    }
     return true;
   };
 
-  const registrarMantenimiento = ({
+  const registrarMantenimiento = async ({
     maquinaId, piezaId, cantidadReemplazada = 0, horasDetenidas, piezasPerdidas = 0, causa,
   }) => {
     if (!estaAutenticado) return { exito: false, mensaje: 'Inicia sesión para registrar mantenimiento.' };
@@ -547,6 +681,37 @@ export function AppProvider({ children }) {
       fecha: new Date().toISOString(),
       registradoPor: usuarioActual?.nombre || usuarioActual?.usuario || 'Usuario',
     };
+
+    if (modoNube) {
+      try {
+        await registrarMantenimientoNube({
+          maquinaId,
+          piezaId: registro.piezaId,
+          cantidadReemplazada: quantity,
+          horasDetenidas: downtime,
+          piezasPerdidas: lostUnits,
+          causa: registro.causa,
+          registradoPor: usuarioActual?.id,
+        });
+        if (quantity > 0) {
+          await guardarStockNube(piezaId, Math.max(0, part.stock - quantity));
+        }
+        const [mantenimientosNube, snapshot] = await Promise.all([
+          cargarMantenimientosNube(maquinas),
+          cargarCatalogoNube(),
+        ]);
+        setMantenimientos(mantenimientosNube);
+        setMaquinas(snapshot.maquinas);
+        await storage.setItems({
+          [STORAGE_KEYS.MANTENIMIENTOS]: JSON.stringify(mantenimientosNube),
+          [STORAGE_KEYS.MAQUINAS]: JSON.stringify(snapshot.maquinas),
+        });
+        return { exito: true };
+      } catch (error) {
+        return { exito: false, mensaje: error.message };
+      }
+    }
+
     const actualizados = [registro, ...mantenimientos];
     setMantenimientos(actualizados);
     storage.setItem(STORAGE_KEYS.MANTENIMIENTOS, JSON.stringify(actualizados));
@@ -558,6 +723,31 @@ export function AppProvider({ children }) {
     if (!estaAutenticado) return { exito: false, mensaje: 'Inicia sesión para registrar merma.' };
     const maquina = maquinas.find((item) => item.id === maquinaId);
     const pieza = maquina?.piezas.find((item) => item.id === piezaId);
+
+    if (modoNube) {
+      const cantidadValidada = Number(cantidad);
+      if (!CATEGORIAS_MERMA.includes(categoria) || !maquina || !pieza
+        || !Number.isInteger(cantidadValidada) || cantidadValidada < 1
+        || typeof causa !== 'string' || !causa.trim()) {
+        return { exito: false, mensaje: 'Elige una pieza e indica una cantidad y un motivo válidos.' };
+      }
+      try {
+        await registrarMermaNube({
+          piezaId,
+          categoria,
+          cantidad: cantidadValidada,
+          causa: causa.trim(),
+          registradoPor: usuarioActual?.id,
+        });
+        const mermasNube = await cargarMermasNube(maquinas);
+        setPiezasPerdidas(mermasNube);
+        await storage.setItem(STORAGE_KEYS.MERMAS, JSON.stringify(mermasNube));
+        return { exito: true };
+      } catch (error) {
+        return { exito: false, mensaje: error.message };
+      }
+    }
+
     const resultado = crearRegistroMerma({
       piezasPerdidas,
       categoria,
@@ -592,6 +782,11 @@ export function AppProvider({ children }) {
     else actualizados[piezaId] = parsed;
     setCostosPiezas(actualizados);
     storage.setItem(STORAGE_KEYS.COSTOS_PIEZAS, JSON.stringify(actualizados));
+    if (modoNube) {
+      guardarCostoPiezaNube(piezaId, parsed).catch((error) => {
+        Alert.alert('No se pudo guardar en Supabase', `${error.message} El costo quedó solo en este dispositivo.`);
+      });
+    }
     return true;
   };
 
@@ -604,11 +799,16 @@ export function AppProvider({ children }) {
     else actualizados[maquinaId] = parsed;
     setCostosMaquinas(actualizados);
     storage.setItem(STORAGE_KEYS.COSTOS_MAQUINAS, JSON.stringify(actualizados));
+    if (modoNube) {
+      guardarCostoMaquinaNube(maquinaId, parsed).catch((error) => {
+        Alert.alert('No se pudo guardar en Supabase', `${error.message} El costo quedó solo en este dispositivo.`);
+      });
+    }
     return true;
   };
 
   // Crear un nuevo pedido y persistir
-  const crearPedido = ({ tamano, sku, nombre, cantidad, fechaLlegada }) => {
+  const crearPedido = async ({ tamano, sku, nombre, cantidad, fechaLlegada }) => {
     if (!estaAutenticado) return false;
     const cantidadValidada = Number(cantidad);
     if (!['pequena', 'mediana', 'grande'].includes(tamano) || !sku?.trim()
@@ -622,6 +822,36 @@ export function AppProvider({ children }) {
     // identifica la pieza exacta sin tener que adivinar por nombre o SKU.
     const piezaCatalogada = buscarPiezaPorSku(maquinas, sku);
 
+    const items = [
+      {
+        piezaId: piezaCatalogada?.pieza.id || null,
+        sku: sku || 'SKU-AUTO',
+        nombre: nombre || 'Repuesto Taller',
+        cantidad: cantidadValidada,
+        tamano,
+      },
+    ];
+
+    if (modoNube) {
+      try {
+        await crearPedidoNube({
+          plantaId: plantaSeleccionadaId,
+          codigo: nuevoCodigo,
+          proveedor: PROVEEDORES_POR_TAMANO[tamano],
+          tamano,
+          fechaLlegada: llegadaFinal,
+          items,
+        });
+        const pedidosNube = await cargarPedidosNube();
+        setPedidos(pedidosNube);
+        await storage.setItem(STORAGE_KEYS.PEDIDOS, JSON.stringify(pedidosNube));
+        return true;
+      } catch (error) {
+        Alert.alert('No se pudo crear el pedido', error.message);
+        return false;
+      }
+    }
+
     const nuevoPedido = {
       id: `ped-${Date.now()}`,
       codigo: nuevoCodigo,
@@ -630,15 +860,7 @@ export function AppProvider({ children }) {
       estado: 'En proceso',
       proveedor: PROVEEDORES_POR_TAMANO[tamano],
       tamano,
-      items: [
-        {
-          piezaId: piezaCatalogada?.pieza.id || null,
-          sku: sku || 'SKU-AUTO',
-          nombre: nombre || 'Repuesto Taller',
-          cantidad: cantidadValidada,
-          tamano,
-        },
-      ],
+      items,
     };
 
     setPedidos((prev) => {
@@ -663,6 +885,25 @@ export function AppProvider({ children }) {
     const pedido = pedidos.find((p) => p.id === pedidoId);
     if (!pedido) return { exito: false, mensaje: 'No se encontró el pedido indicado.' };
 
+    if (modoNube) {
+      try {
+        await confirmarPedidoNube(pedidoId);
+        const [pedidosNube, snapshot] = await Promise.all([
+          cargarPedidosNube(),
+          cargarCatalogoNube(),
+        ]);
+        setPedidos(pedidosNube);
+        setMaquinas(snapshot.maquinas);
+        await storage.setItems({
+          [STORAGE_KEYS.PEDIDOS]: JSON.stringify(pedidosNube),
+          [STORAGE_KEYS.MAQUINAS]: JSON.stringify(snapshot.maquinas),
+        });
+        return { exito: true };
+      } catch (error) {
+        return { exito: false, mensaje: error.message || 'No se pudo confirmar el pedido.' };
+      }
+    }
+
     const fechaHoy = formatearFechaDMY(new Date());
     const resultado = recibirPedidoEnCatalogo({ maquinas, pedido, fecha: fechaHoy });
     if (!resultado.exito) return resultado;
@@ -685,8 +926,19 @@ export function AppProvider({ children }) {
     return { exito: true };
   };
 
-  const cancelarPedido = (pedidoId) => {
+  const cancelarPedido = async (pedidoId) => {
     if (!estaAutenticado) return;
+    if (modoNube) {
+      try {
+        await cancelarPedidoNube(pedidoId);
+        const pedidosNube = await cargarPedidosNube();
+        setPedidos(pedidosNube);
+        await storage.setItem(STORAGE_KEYS.PEDIDOS, JSON.stringify(pedidosNube));
+      } catch (error) {
+        Alert.alert('No se pudo cancelar', error.message);
+      }
+      return;
+    }
     const fechaCancelacion = formatearFechaDMY(new Date());
     setPedidos((prev) => {
       const actualizados = prev.map((order) => (
@@ -817,6 +1069,10 @@ export function AppProvider({ children }) {
   const cerrarSesion = () => {
     setEstaAutenticado(false);
     setUsuarioActual(null);
+    if (modoNube) {
+      setModoNube(false);
+      cerrarSesionNube();
+    }
   };
 
   // Validar usuario y contraseña de administrador para cambiar clave
@@ -859,6 +1115,171 @@ export function AppProvider({ children }) {
     setAdminCreds(JSON.parse(lectura.valor));
     return { exito: true };
   };
+
+  // --- MODO NUBE (SUPABASE) ---
+  const aplicarCatalogoNube = async (snapshot) => {
+    if (!snapshot.empresa || snapshot.plantas.length === 0) {
+      throw new Error('Supabase no tiene empresa o plantas configuradas.');
+    }
+    const seleccionada = snapshot.plantas.some((p) => p.id === plantaSeleccionadaId)
+      ? plantaSeleccionadaId
+      : snapshot.plantas[0].id;
+
+    setEmpresaPrincipal(snapshot.empresa);
+    setPlantas(snapshot.plantas);
+    setPlantaSeleccionadaId(seleccionada);
+    setMaquinas(snapshot.maquinas);
+    setCostosPiezas(snapshot.costosPiezas);
+    setCostosMaquinas(snapshot.costosMaquinas);
+
+    const guardado = await storage.setItems({
+      [STORAGE_KEYS.EMPRESA]: JSON.stringify({ id: seleccionada }),
+      [STORAGE_KEYS.EMPRESA_INFO]: JSON.stringify(snapshot.empresa),
+      [STORAGE_KEYS.PLANTAS]: JSON.stringify(snapshot.plantas),
+      [STORAGE_KEYS.MAQUINAS]: JSON.stringify(snapshot.maquinas),
+      [STORAGE_KEYS.COSTOS_PIEZAS]: JSON.stringify(snapshot.costosPiezas),
+      [STORAGE_KEYS.COSTOS_MAQUINAS]: JSON.stringify(snapshot.costosMaquinas),
+    });
+    if (!guardado) {
+      throw new Error('Se leyó Supabase pero no se pudo guardar la caché local.');
+    }
+  };
+
+  const aplicarOperacionesNube = async ({ pedidosNube, mermasNube, mantenimientosNube, equipoNube }) => {
+    setPedidos(pedidosNube);
+    setPiezasPerdidas(mermasNube);
+    setMantenimientos(mantenimientosNube);
+    setEquipo(equipoNube);
+
+    const guardado = await storage.setItems({
+      [STORAGE_KEYS.PEDIDOS]: JSON.stringify(pedidosNube),
+      [STORAGE_KEYS.MERMAS]: JSON.stringify(mermasNube),
+      [STORAGE_KEYS.MANTENIMIENTOS]: JSON.stringify(mantenimientosNube),
+    });
+    if (!guardado) {
+      throw new Error('Se leyó Supabase pero no se pudo guardar la caché local.');
+    }
+    // El equipo de Supabase se mantiene en memoria: las cuentas locales
+    // necesitan un hash de credencial que en la nube vive en Auth, no en SQLite.
+  };
+
+  const abrirSesionNube = async () => {
+    const perfil = await cargarPerfil();
+    if (!perfil || !perfil.activo) {
+      throw new Error('Tu cuenta no tiene un perfil activo en Supabase.');
+    }
+    const snapshot = await cargarCatalogoNube();
+    const [pedidosNube, mermasNube, mantenimientosNube, equipoNube] = await Promise.all([
+      cargarPedidosNube(),
+      cargarMermasNube(snapshot.maquinas),
+      cargarMantenimientosNube(snapshot.maquinas),
+      cargarEquipoNube(),
+    ]);
+
+    await aplicarCatalogoNube(snapshot);
+    await aplicarOperacionesNube({ pedidosNube, mermasNube, mantenimientosNube, equipoNube });
+    setModoNube(true);
+    setUsuarioActual({
+      id: perfil.id,
+      nombre: perfil.nombre,
+      usuario: perfil.nombre_usuario,
+      rol: perfil.rol,
+      plantaId: perfil.planta_id,
+    });
+    setEstaAutenticado(true);
+    setUltimaSyncNube(new Date().toISOString());
+    setErrorNube('');
+  };
+
+  // Restaura la sesión guardada al abrir la app y refresca el catálogo.
+  useEffect(() => {
+    if (!supabaseConfigurado) return undefined;
+    let activo = true;
+    (async () => {
+      try {
+        const sesion = await sesionActual();
+        if (!sesion || !activo) return;
+        await abrirSesionNube();
+      } catch (error) {
+        if (activo) setErrorNube(error.message || 'No se pudo restaurar la sesión de Supabase.');
+      }
+    })();
+    return () => { activo = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const crearCuentaDueñoNube = async ({ nombre, email, usuario, clave }) => {
+    try {
+      await registrarDueno({ email, password: clave, nombre, usuario });
+      await abrirSesionNube();
+      return { exito: true };
+    } catch (error) {
+      return { exito: false, mensaje: error.message || 'No se pudo crear la cuenta.' };
+    }
+  };
+
+  const iniciarSesionNubeConCredenciales = async (email, clave) => {
+    try {
+      await iniciarSesionEmail(email, clave);
+      await abrirSesionNube();
+      return { exito: true };
+    } catch (error) {
+      return { exito: false, mensaje: error.message || 'No se pudo iniciar sesión.' };
+    }
+  };
+
+  const iniciarSesionTrabajadorConNube = async (usuario, pin) => {
+    try {
+      await iniciarSesionTrabajadorNube(usuario, pin);
+      await abrirSesionNube();
+      return { exito: true };
+    } catch (error) {
+      return { exito: false, mensaje: error.message || 'Usuario o PIN incorrecto.' };
+    }
+  };
+
+  const sincronizarNube = async () => {
+    if (!supabaseConfigurado) {
+      return { exito: false, mensaje: 'Supabase no está configurado en esta instalación.' };
+    }
+    setSincronizandoNube(true);
+    setErrorNube('');
+    try {
+      const sesion = await sesionActual();
+      if (!sesion) throw new Error('Inicia sesión con tu cuenta de Supabase.');
+      await abrirSesionNube();
+      return { exito: true };
+    } catch (error) {
+      setErrorNube(error.message || 'No se pudo sincronizar.');
+      return { exito: false, mensaje: error.message || 'No se pudo sincronizar.' };
+    } finally {
+      setSincronizandoNube(false);
+    }
+  };
+
+  // Mantiene la sincronización con Realtime sin re-suscribirse en cada render.
+  const sincronizarNubeRef = useRef(sincronizarNube);
+  useEffect(() => {
+    sincronizarNubeRef.current = sincronizarNube;
+  });
+
+  useEffect(() => {
+    if (!modoNube || !supabase) return undefined;
+    let temporizador = null;
+    const canal = supabase
+      .channel('boltstock-cambios')
+      .on('postgres_changes', { event: '*', schema: 'public' }, () => {
+        if (temporizador) clearTimeout(temporizador);
+        temporizador = setTimeout(() => {
+          sincronizarNubeRef.current();
+        }, 800);
+      })
+      .subscribe();
+    return () => {
+      if (temporizador) clearTimeout(temporizador);
+      supabase.removeChannel(canal);
+    };
+  }, [modoNube]);
 
   // --- CÁLCULO DE MÉTRICAS DINÁMICAS (Memoized) ---
   const metricas = useMemo(() => {
@@ -972,6 +1393,15 @@ export function AppProvider({ children }) {
         cerrarSesion,
         validarCredencialesAdmin,
         cambiarCredencialesAdmin,
+        supabaseConfigurado,
+        modoNube,
+        sincronizandoNube,
+        errorNube,
+        ultimaSyncNube,
+        crearCuentaDueñoNube,
+        iniciarSesionNubeConCredenciales,
+        iniciarSesionTrabajadorConNube,
+        sincronizarNube,
       }}
     >
       {children}

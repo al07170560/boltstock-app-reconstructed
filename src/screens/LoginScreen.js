@@ -4,11 +4,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { COLORS } from '../constants/colors';
 import { useApp } from '../context/AppContext';
+import { hayPerfiles } from '../services/supabase/auth';
 
 const MODES = [
   { id: 'worker', label: 'Trabajador' },
   { id: 'staff', label: 'Dueño / Gerente' },
 ];
+
+const MODO_CONFIGURAR = { id: 'setup', label: 'Crear cuenta' };
 
 const MAX_INTENTOS = 3;
 const BLOQUEO_SEGUNDOS = 30;
@@ -22,9 +25,14 @@ export default function LoginScreen() {
     iniciarSesionTrabajador,
     iniciarSesionConCredenciales,
     crearCuentaDueño,
+    supabaseConfigurado,
+    crearCuentaDueñoNube,
+    iniciarSesionNubeConCredenciales,
+    iniciarSesionTrabajadorConNube,
   } = useApp();
   const [mode, setMode] = useState(ownerAccountConfigured ? 'worker' : 'setup');
   const [nombre, setNombre] = useState('');
+  const [email, setEmail] = useState('');
   const [pin, setPin] = useState('');
   const [usuario, setUsuario] = useState('');
   const [clave, setClave] = useState('');
@@ -33,6 +41,31 @@ export default function LoginScreen() {
   const [intentosFallidos, setIntentosFallidos] = useState(0);
   const [bloqueoRestante, setBloqueoRestante] = useState(0);
   const [reintentandoMigracion, setReintentandoMigracion] = useState(false);
+  const [hayCuentasNube, setHayCuentasNube] = useState(supabaseConfigurado ? null : true);
+
+  useEffect(() => {
+    if (!supabaseConfigurado) return undefined;
+    let activo = true;
+    (async () => {
+      try {
+        const existen = await hayPerfiles();
+        if (!activo) return;
+        setHayCuentasNube(existen);
+        setMode(existen ? 'worker' : 'setup');
+      } catch {
+        if (activo) setHayCuentasNube(true);
+      }
+    })();
+    return () => { activo = false; };
+  }, [supabaseConfigurado]);
+
+  const mostrarConfigurar = supabaseConfigurado
+    ? hayCuentasNube === false
+    : !ownerAccountConfigured;
+
+  const modosDisponibles = mostrarConfigurar
+    ? [MODO_CONFIGURAR, ...MODES]
+    : MODES;
 
   useEffect(() => {
     if (bloqueoRestante <= 0) return undefined;
@@ -64,7 +97,12 @@ export default function LoginScreen() {
     }
 
     if (mode !== 'setup') {
-      if (!usuario.trim()) {
+      if (mode === 'staff' && supabaseConfigurado) {
+        if (!email.trim()) {
+          setError('Ingresa tu correo electrónico.');
+          return;
+        }
+      } else if (!usuario.trim()) {
         setError('Ingresa tu usuario para continuar.');
         return;
       }
@@ -76,13 +114,28 @@ export default function LoginScreen() {
         setError('Ingresa tu contraseña.');
         return;
       }
+    } else {
+      if (!nombre.trim() || !usuario.trim()) {
+        setError('Ingresa tu nombre y un usuario.');
+        return;
+      }
+      if (supabaseConfigurado && !email.trim()) {
+        setError('Ingresa tu correo electrónico.');
+        return;
+      }
     }
 
     const result = await (mode === 'setup'
-      ? crearCuentaDueño({ nombre, usuario, clave })
+      ? (supabaseConfigurado
+        ? crearCuentaDueñoNube({ nombre, email, usuario, clave })
+        : crearCuentaDueño({ nombre, usuario, clave }))
       : mode === 'worker'
-        ? iniciarSesionTrabajador(usuario, pin)
-        : iniciarSesionConCredenciales(usuario, clave));
+        ? (supabaseConfigurado
+          ? iniciarSesionTrabajadorConNube(usuario, pin)
+          : iniciarSesionTrabajador(usuario, pin))
+        : (supabaseConfigurado
+          ? iniciarSesionNubeConCredenciales(email, clave)
+          : iniciarSesionConCredenciales(usuario, clave)));
 
     if (!result.exito) {
       if (mode === 'setup') {
@@ -141,21 +194,19 @@ export default function LoginScreen() {
           </View>
         ) : (
           <>
-            {ownerAccountConfigured ? (
-              <View style={styles.modeRow}>
-                {MODES.map((item) => (
-                  <TouchableOpacity
-                    key={item.id}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: mode === item.id }}
-                    style={[styles.modeButton, mode === item.id && styles.modeButtonSelected]}
-                    onPress={() => cambiarModo(item.id)}
-                  >
-                    <Text style={[styles.modeText, mode === item.id && styles.modeTextSelected]}>{item.label}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            ) : null}
+            <View style={styles.modeRow}>
+              {modosDisponibles.map((item) => (
+                <TouchableOpacity
+                  key={item.id}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: mode === item.id }}
+                  style={[styles.modeButton, mode === item.id && styles.modeButtonSelected]}
+                  onPress={() => cambiarModo(item.id)}
+                >
+                  <Text style={[styles.modeText, mode === item.id && styles.modeTextSelected]}>{item.label}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
 
             <View style={styles.card}>
               <Text style={styles.title}>
@@ -167,9 +218,28 @@ export default function LoginScreen() {
               </Text>
               {mode === 'setup' ? (
                 <>
-                  <Text style={styles.helper}>Crea la primera cuenta con un usuario y contraseña. No hay credenciales de fábrica.</Text>
+                  <Text style={styles.helper}>
+                    {supabaseConfigurado
+                      ? 'Crea la primera cuenta. Queda como dueño en Supabase y verás los cambios en todos los dispositivos.'
+                      : 'Crea la primera cuenta con un usuario y contraseña. No hay credenciales de fábrica.'}
+                  </Text>
                   <Text style={styles.label}>NOMBRE DEL DUEÑO</Text>
                   <TextInput autoCapitalize="words" onChangeText={setNombre} placeholder="Nombre" placeholderTextColor="#94A3B8" style={styles.input} value={nombre} />
+                  {supabaseConfigurado ? (
+                    <>
+                      <Text style={styles.label}>CORREO ELECTRÓNICO</Text>
+                      <TextInput
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        keyboardType="email-address"
+                        onChangeText={(value) => { setEmail(value); setError(''); }}
+                        placeholder="correo@empresa.com"
+                        placeholderTextColor="#94A3B8"
+                        style={styles.input}
+                        value={email}
+                      />
+                    </>
+                  ) : null}
                   <Text style={styles.label}>USUARIO</Text>
                   <TextInput autoCapitalize="none" autoCorrect={false} onChangeText={setUsuario} placeholder="Usuario" placeholderTextColor="#94A3B8" style={styles.input} value={usuario} />
                   <Text style={styles.label}>CONTRASEÑA (8 CARACTERES MÍNIMO)</Text>
@@ -205,17 +275,36 @@ export default function LoginScreen() {
                 </>
               ) : (
                 <>
-                  <Text style={styles.label}>USUARIO</Text>
-                  <TextInput
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    editable={!bloqueado}
-                    onChangeText={(value) => { setUsuario(value); setError(''); }}
-                    placeholder="Usuario de dueño o gerente"
-                    placeholderTextColor="#94A3B8"
-                    style={styles.input}
-                    value={usuario}
-                  />
+                  {supabaseConfigurado ? (
+                    <>
+                      <Text style={styles.label}>CORREO ELECTRÓNICO</Text>
+                      <TextInput
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        editable={!bloqueado}
+                        keyboardType="email-address"
+                        onChangeText={(value) => { setEmail(value); setError(''); }}
+                        placeholder="correo@empresa.com"
+                        placeholderTextColor="#94A3B8"
+                        style={styles.input}
+                        value={email}
+                      />
+                    </>
+                  ) : (
+                    <>
+                      <Text style={styles.label}>USUARIO</Text>
+                      <TextInput
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        editable={!bloqueado}
+                        onChangeText={(value) => { setUsuario(value); setError(''); }}
+                        placeholder="Usuario de dueño o gerente"
+                        placeholderTextColor="#94A3B8"
+                        style={styles.input}
+                        value={usuario}
+                      />
+                    </>
+                  )}
                   <Text style={styles.label}>CONTRASEÑA</Text>
                   <View style={styles.passwordRow}>
                     <TextInput
@@ -238,7 +327,11 @@ export default function LoginScreen() {
                       <Text style={styles.togglePwdText}>{mostrarClave ? 'Ocultar' : 'Ver'}</Text>
                     </TouchableOpacity>
                   </View>
-                  <Text style={styles.helper}>Acceso protegido con usuario, contraseña y bloqueo tras {MAX_INTENTOS} intentos fallidos.</Text>
+                  <Text style={styles.helper}>
+                    {supabaseConfigurado
+                      ? 'Acceso con el correo y la contraseña registrados en Supabase.'
+                      : `Acceso protegido con usuario, contraseña y bloqueo tras ${MAX_INTENTOS} intentos fallidos.`}
+                  </Text>
                 </>
               )}
               {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
@@ -259,7 +352,11 @@ export default function LoginScreen() {
             </View>
           </>
         )}
-        <Text style={styles.notice}>Las cuentas se guardan en este dispositivo. No hay sincronización centralizada.</Text>
+        <Text style={styles.notice}>
+          {supabaseConfigurado
+            ? 'Las cuentas y los datos se sincronizan con Supabase.'
+            : 'Las cuentas se guardan en este dispositivo. No hay sincronización centralizada.'}
+        </Text>
       </ScrollView>
     </SafeAreaView>
   );

@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "mi-primera-app",
+    "name": "BoltStock Industrial",
     "slug": "mi-primera-app",
-    "version": "1.0.0",
+    "version": "1.0.2",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -10,13 +10,14 @@
       "supportsTablet": true
     },
     "android": {
+      "package": "com.al07170560.boltstockindustrial",
+      "versionCode": 2,
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
-      },
-      "package": "com.anonymous.miprimeraapp"
+      }
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -25,6 +26,12 @@
       "expo-status-bar",
       "expo-sqlite",
       "expo-secure-store"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "fbc31755-78dc-406a-a43f-0cf83fd49a42"
+      }
+    },
+    "owner": "gothorquid"
   }
 }

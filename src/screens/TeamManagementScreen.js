@@ -6,12 +6,13 @@ import { useApp } from '../context/AppContext';
 import { puedeAdministrarEquipo, puedeCrearGerentes } from '../domain/businessRules';
 
 export default function TeamManagementScreen({ navigation }) {
-  const { usuarioActual, equipo, crearUsuarioEquipo, eliminarUsuarioEquipo } = useApp();
+  const { usuarioActual, equipo, crearUsuarioEquipo, eliminarUsuarioEquipo, supabaseConfigurado } = useApp();
   const puedeCrearCuentaGerente = puedeCrearGerentes(usuarioActual?.rol);
   const [rol, setRol] = useState('worker');
   const [nombre, setNombre] = useState('');
   const [pin, setPin] = useState('');
   const [usuario, setUsuario] = useState('');
+  const [email, setEmail] = useState('');
   const [clave, setClave] = useState('');
   const [error, setError] = useState('');
 
@@ -24,7 +25,7 @@ export default function TeamManagementScreen({ navigation }) {
   }
 
   const guardar = async () => {
-    const result = await crearUsuarioEquipo({ nombre, rol, pin, usuario, clave });
+    const result = await crearUsuarioEquipo({ nombre, rol, pin, usuario, clave, email });
     if (!result.exito) {
       setError(result.mensaje);
       return;
@@ -32,9 +33,15 @@ export default function TeamManagementScreen({ navigation }) {
     setNombre('');
     setPin('');
     setUsuario('');
+    setEmail('');
     setClave('');
     setError('');
-    Alert.alert('Cuenta creada', 'El usuario ya puede entrar desde este dispositivo.');
+    Alert.alert(
+      'Cuenta creada',
+      supabaseConfigurado
+        ? 'El acceso ya está disponible en Supabase y en este dispositivo.'
+        : 'El usuario ya puede entrar desde este dispositivo.'
+    );
   };
 
   const confirmarEliminar = (member) => Alert.alert(
@@ -42,7 +49,16 @@ export default function TeamManagementScreen({ navigation }) {
     `¿Eliminar el acceso de ${member.nombre}?`,
     [
       { text: 'Conservar', style: 'cancel' },
-      { text: 'Eliminar', style: 'destructive', onPress: () => eliminarUsuarioEquipo(member.id) },
+      {
+        text: 'Eliminar',
+        style: 'destructive',
+        onPress: async () => {
+          const result = await eliminarUsuarioEquipo(member.id);
+          if (!result?.exito) {
+            Alert.alert('No se pudo eliminar', result?.mensaje || 'Inténtalo de nuevo.');
+          }
+        },
+      },
     ]
   );
 
@@ -55,7 +71,9 @@ export default function TeamManagementScreen({ navigation }) {
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text style={styles.intro}>
           Crea accesos individuales. Dueños y gerentes pueden crear trabajadores; solo el dueño puede crear gerentes.
-          Las credenciales se guardan en este dispositivo.
+          {supabaseConfigurado
+            ? ' Las cuentas se guardan en Supabase y funcionan en todos los dispositivos.'
+            : ' Las credenciales se guardan en este dispositivo.'}
         </Text>
         <View style={styles.card}>
           <Text style={styles.title}>Nueva cuenta</Text>
@@ -79,6 +97,20 @@ export default function TeamManagementScreen({ navigation }) {
             </>
           ) : (
             <>
+              {supabaseConfigurado ? (
+                <>
+                  <Text style={styles.label}>CORREO DEL GERENTE</Text>
+                  <TextInput
+                    value={email}
+                    onChangeText={setEmail}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    keyboardType="email-address"
+                    placeholder="correo@empresa.com"
+                    style={styles.input}
+                  />
+                </>
+              ) : null}
               <Text style={styles.label}>CONTRASEÑA (8 CARACTERES MÍNIMO)</Text>
               <TextInput value={clave} onChangeText={setClave} secureTextEntry placeholder="Contraseña" style={styles.input} />
             </>
@@ -98,7 +130,9 @@ export default function TeamManagementScreen({ navigation }) {
                   : `Trabajador · usuario ${member.usuario}`}
               </Text>
             </View>
-            <TouchableOpacity accessibilityRole="button" onPress={() => confirmarEliminar(member)}><Text style={styles.remove}>Eliminar</Text></TouchableOpacity>
+            {member.rol === 'owner' ? null : (
+              <TouchableOpacity accessibilityRole="button" onPress={() => confirmarEliminar(member)}><Text style={styles.remove}>Eliminar</Text></TouchableOpacity>
+            )}
           </View>
         ))}
       </ScrollView>

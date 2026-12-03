@@ -38,8 +38,12 @@ export default function OrdersScreen({ navigation }) {
         { text: 'Cancelar', style: 'cancel' },
         {
           text: 'Confirmar e Ingresar Stock',
-          onPress: () => {
-            recibirPedido(pedido.id);
+          onPress: async () => {
+            const resultado = await recibirPedido(pedido.id);
+            if (!resultado?.exito) {
+              Alert.alert('No se pudo recibir', resultado?.mensaje || 'Inténtalo de nuevo.');
+              return;
+            }
             Alert.alert('Éxito', `Stock reabastecido con éxito para la orden ${pedido.codigo}.`);
           },
         },

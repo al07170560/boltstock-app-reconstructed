@@ -67,7 +67,7 @@ export default function ModalNuevoPedido({ visible, onClose }) {
     if (piezaDetectada) clasificarPieza(piezaDetectada.maquinaId, piezaDetectada.id, value);
   };
 
-  const handleCrear = () => {
+  const handleCrear = async () => {
     if (!codigoIngresado.trim()) {
       Alert.alert('Atención', 'Por favor ingresa o selecciona el código de la pieza.');
       return;
@@ -91,7 +91,7 @@ export default function ModalNuevoPedido({ visible, onClose }) {
     const skuFinal = codigoIngresado.trim().toUpperCase();
     const nombreFinal = piezaDetectada ? piezaDetectada.nombre : `Pieza Industrial (${skuFinal})`;
 
-    const creado = crearPedido({
+    const creado = await crearPedido({
       tamano,
       sku: skuFinal,
       nombre: nombreFinal,

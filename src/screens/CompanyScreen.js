@@ -94,8 +94,8 @@ export default function CompanyScreen({ navigation }) {
     Alert.alert('Empresa actualizada', 'Los datos de la empresa se guardaron correctamente.');
   };
 
-  const handleAgregarPlanta = () => {
-    const res = crearPlanta({
+  const handleAgregarPlanta = async () => {
+    const res = await crearPlanta({
       nombre: nuevaPlantaNombre,
       codigo: nuevaPlantaCodigo,
     });
@@ -116,8 +116,8 @@ export default function CompanyScreen({ navigation }) {
     setEditPlantaCodigo(planta.codigo);
   };
 
-  const handleGuardarEdicionPlanta = () => {
-    const res = editarPlanta({
+  const handleGuardarEdicionPlanta = async () => {
+    const res = await editarPlanta({
       id: plantaEditandoId,
       nombre: editPlantaNombre,
       codigo: editPlantaCodigo,
@@ -138,8 +138,8 @@ export default function CompanyScreen({ navigation }) {
         {
           text: 'Eliminar',
           style: 'destructive',
-          onPress: () => {
-            const res = borrarPlanta(planta.id);
+          onPress: async () => {
+            const res = await borrarPlanta(planta.id);
             if (!res.exito) {
               Alert.alert('No se puede eliminar', res.mensaje);
             }

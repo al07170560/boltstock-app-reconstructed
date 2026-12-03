@@ -209,7 +209,15 @@ export default function RecoveredScreensScreen({ navigation }) {
       `¿Marcar ${order.codigo} como recibido e ingresar sus piezas al stock?`,
       [
         { text: 'Cancelar', style: 'cancel' },
-        { text: 'Ingresar stock', onPress: () => recibirPedido(order.id) },
+        {
+          text: 'Ingresar stock',
+          onPress: async () => {
+            const resultado = await recibirPedido(order.id);
+            if (!resultado?.exito) {
+              Alert.alert('No se pudo recibir', resultado?.mensaje || 'Inténtalo de nuevo.');
+            }
+          },
+        },
       ]
     );
   };
