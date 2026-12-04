@@ -1,9 +1,11 @@
 import { supabase } from './client';
 
+// Devuelve null (no cadena vacia) cuando la fecha no existe: la proyeccion a
+// SQLite distingue "sin fecha" (null) de "fecha invalida" y rechaza la segunda.
 function isoADMY(iso) {
-  if (!iso) return '';
+  if (!iso) return null;
   const [anio, mes, dia] = String(iso).slice(0, 10).split('-');
-  if (!anio || !mes || !dia) return String(iso);
+  if (!anio || !mes || !dia) return null;
   return `${dia}/${mes}/${anio}`;
 }
 

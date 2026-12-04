@@ -1141,7 +1141,10 @@ export function AppProvider({ children }) {
       [STORAGE_KEYS.COSTOS_MAQUINAS]: JSON.stringify(snapshot.costosMaquinas),
     });
     if (!guardado) {
-      throw new Error('Se leyó Supabase pero no se pudo guardar la caché local.');
+      // La cache local es solo una copia de la nube: si el telefono no puede
+      // escribirla, seguimos operando con los datos ya leidos de Supabase en
+      // vez de bloquear el inicio de sesion.
+      console.warn('No se pudo guardar la cache local.');
     }
   };
 
@@ -1157,7 +1160,10 @@ export function AppProvider({ children }) {
       [STORAGE_KEYS.MANTENIMIENTOS]: JSON.stringify(mantenimientosNube),
     });
     if (!guardado) {
-      throw new Error('Se leyó Supabase pero no se pudo guardar la caché local.');
+      // La cache local es solo una copia de la nube: si el telefono no puede
+      // escribirla, seguimos operando con los datos ya leidos de Supabase en
+      // vez de bloquear el inicio de sesion.
+      console.warn('No se pudo guardar la cache local.');
     }
     // El equipo de Supabase se mantiene en memoria: las cuentas locales
     // necesitan un hash de credencial que en la nube vive en Auth, no en SQLite.
