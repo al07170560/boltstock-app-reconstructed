@@ -132,27 +132,25 @@ try {
   $range.Collapse(0)
   $doc.Fields.Add($range, 33) | Out-Null
 
-  $range = $footer.Range
-  $range.Collapse(0)
-  $range.InsertAfter(' de ')
-
-  $range = $footer.Range
-  $range.Collapse(0)
-  $doc.Fields.Add($range, 26) | Out-Null
-
   $footer.Range.ParagraphFormat.Alignment = 1
   $footer.Range.Font.Name = 'Segoe UI'
   $footer.Range.Font.Size = 8
   $footer.Range.Font.Color = 9139300
   Write-Log "Pie de pagina configurado"
 
-  # Actualizar indice y campos con la paginacion final
-  for ($i = 0; $i -lt 3; $i++) {
+  # Actualizar indice y campos hasta que la paginacion quede estable
+  $previousPages = -1
+  for ($i = 0; $i -lt 5; $i++) {
     $doc.Repaginate()
     if ($toc) { $toc.Update() }
     $footer.Range.Fields.Update()
+    $doc.Repaginate()
+    $pages = $doc.ComputeStatistics(2)
+    Write-Log "Paginacion intento $($i + 1): $pages paginas"
+    if ($pages -eq $previousPages) { break }
+    $previousPages = $pages
   }
-  $doc.Repaginate()
+
   if ($toc) {
     $toc.Range.ParagraphFormat.SpaceBefore = 0
     $toc.Range.ParagraphFormat.SpaceAfter = 0
@@ -160,8 +158,18 @@ try {
     $toc.Range.Font.Name = 'Segoe UI'
     $toc.Range.Font.Size = 9
   }
+
+  # Ultima pasada: recalcular indice con la paginacion definitiva
   $doc.Repaginate()
-  Write-Log "Indice actualizado"
+  if ($toc) { $toc.Update() }
+  $doc.Repaginate()
+  $finalPages = $doc.ComputeStatistics(2)
+
+  # Total de paginas como texto fijo en el pie (evita caches viejos de NUMPAGES)
+  $range = $footer.Range
+  $range.Collapse(0)
+  $range.InsertAfter(" de $finalPages")
+  Write-Log "Indice actualizado ($finalPages paginas)"
 
   Write-Log "Guardando DOCX: $DocxPath"
   $doc.SaveAs([string]$DocxPath, [int]16)
