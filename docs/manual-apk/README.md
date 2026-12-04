@@ -1,9 +1,11 @@
 # Manual de uso — BoltStock Industrial
 
-**Versión documentada:** 1.0.4 (versionCode 4)
-**Aplicación:** BoltStock Industrial
-**Paquete Android:** `com.al07170560.boltstockindustrial`
-**Última actualización del manual:** 3 de diciembre de 2026
+| | |
+| --- | --- |
+| **Versión documentada** | 1.0.4 (versionCode 4) |
+| **Aplicación** | BoltStock Industrial |
+| **Paquete Android** | `com.al07170560.boltstockindustrial` |
+| **Última actualización del manual** | 3 de diciembre de 2026 |
 
 Este manual explica, paso a paso, cómo instalar y usar la aplicación, qué hace cada
 pantalla y cada botón, qué puede y qué no puede hacer cada rol, y cómo se reflejan
