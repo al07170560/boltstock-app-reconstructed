@@ -41,6 +41,7 @@ import {
   cargarEquipoNube,
   crearMiembroEquipo,
   eliminarMiembroNube,
+  reiniciarAccesosNube,
 } from '../services/supabase/team';
 import { STORAGE_KEYS } from '../database/keys';
 import { COLORS } from '../constants/colors';
@@ -620,6 +621,28 @@ export function AppProvider({ children }) {
       return { exito: false, mensaje: 'No se pudo eliminar la cuenta de SQLite.' };
     }
     return { exito: true };
+  };
+
+  // Reinicia los accesos en Supabase: elimina la cuenta dueña y todas las del
+  // equipo. El inventario y el historial se conservan; la app vuelve al alta
+  // inicial para poder registrar un dueño nuevo desde el APK.
+  const eliminarCuentaDueno = async () => {
+    if (!modoNube) {
+      return { exito: false, mensaje: 'Esta acción necesita la sesión de Supabase.' };
+    }
+    if (usuarioActual?.rol !== 'owner') {
+      return { exito: false, mensaje: 'Solo la cuenta dueña puede reiniciar los accesos.' };
+    }
+    try {
+      const resultado = await reiniciarAccesosNube();
+      cerrarSesion();
+      setEquipo([]);
+      setAdminCreds(null);
+      await storage.multiRemove([STORAGE_KEYS.ADMIN, STORAGE_KEYS.EQUIPO]);
+      return { exito: true, eliminados: resultado?.eliminados ?? 0 };
+    } catch (error) {
+      return { exito: false, mensaje: error.message };
+    }
   };
 
   const clasificarPieza = (maquinaId, piezaId, tamano) => {
@@ -1385,6 +1408,7 @@ export function AppProvider({ children }) {
         costosMaquinas: estaAutenticado && puedeVerCostos(usuarioActual?.rol) ? costosMaquinas : {},
         crearUsuarioEquipo,
         eliminarUsuarioEquipo,
+        eliminarCuentaDueno,
         restablecerAccesos,
         reintentarMigracionAccesos,
         clasificarPieza,

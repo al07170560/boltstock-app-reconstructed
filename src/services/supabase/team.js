@@ -1,4 +1,4 @@
-import { supabase } from './client';
+import { supabase, supabaseConfigurado } from './client';
 import { crearMiembroNube } from './auth';
 
 export async function cargarEquipoNube() {
@@ -46,4 +46,27 @@ export async function eliminarMiembroNube(perfilId) {
     throw new Error(resultado.mensaje || 'No se pudo eliminar la cuenta.');
   }
   return resultado;
+}
+
+// Elimina la cuenta dueña y todas las del equipo mediante una función de la
+// base. El inventario y el historial se conservan; la app vuelve al alta
+// inicial para registrar un dueño nuevo desde el APK.
+export async function reiniciarAccesosNube() {
+  if (!supabaseConfigurado) {
+    throw new Error('Supabase no está configurado en esta instalación.');
+  }
+
+  const { data, error } = await supabase.rpc('fn_reiniciar_accesos');
+  if (error) {
+    const texto = String(error.message || '');
+    if (texto.includes('Solo la cuenta dueña')) {
+      throw new Error('Solo la cuenta dueña puede reiniciar los accesos.');
+    }
+    if (texto.includes('Se requiere una sesión')) {
+      throw new Error('La sesión expiró. Vuelve a iniciar sesión.');
+    }
+    throw new Error('No se pudieron reiniciar los accesos. Inténtalo de nuevo.');
+  }
+
+  return { eliminados: typeof data === 'number' ? data : 0 };
 }

@@ -6,7 +6,10 @@ import { useApp } from '../context/AppContext';
 import { puedeAdministrarEquipo, puedeCrearGerentes } from '../domain/businessRules';
 
 export default function TeamManagementScreen({ navigation }) {
-  const { usuarioActual, equipo, crearUsuarioEquipo, eliminarUsuarioEquipo, supabaseConfigurado } = useApp();
+  const {
+    usuarioActual, equipo, crearUsuarioEquipo, eliminarUsuarioEquipo,
+    eliminarCuentaDueno, supabaseConfigurado, modoNube,
+  } = useApp();
   const puedeCrearCuentaGerente = puedeCrearGerentes(usuarioActual?.rol);
   const [rol, setRol] = useState('worker');
   const [nombre, setNombre] = useState('');
@@ -61,6 +64,42 @@ export default function TeamManagementScreen({ navigation }) {
       },
     ]
   );
+
+  const confirmarEliminarDueno = () => {
+    Alert.alert(
+      'Reiniciar accesos',
+      'Se eliminará TU cuenta de dueño y también las cuentas de gerentes y trabajadores. El inventario, los pedidos, las mermas y los mantenimientos se conservan.\n\nDespués podrás crear un dueño nuevo desde la app.',
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        {
+          text: 'Continuar',
+          style: 'destructive',
+          onPress: () => Alert.alert(
+            'Confirmación definitiva',
+            'Esta acción no se puede deshacer. ¿Reiniciar los accesos ahora?',
+            [
+              { text: 'No', style: 'cancel' },
+              {
+                text: 'Sí, reiniciar',
+                style: 'destructive',
+                onPress: async () => {
+                  const result = await eliminarCuentaDueno();
+                  if (!result?.exito) {
+                    Alert.alert('No se pudo completar', result?.mensaje || 'Inténtalo de nuevo.');
+                    return;
+                  }
+                  Alert.alert(
+                    'Accesos reiniciados',
+                    'Ya no queda ninguna cuenta. Crea la del nuevo dueño con correo y contraseña.'
+                  );
+                },
+              },
+            ]
+          ),
+        },
+      ]
+    );
+  };
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -125,9 +164,11 @@ export default function TeamManagementScreen({ navigation }) {
             <View style={styles.memberDetails}>
               <Text style={styles.memberName}>{member.nombre}</Text>
               <Text style={styles.memberRole}>
-                {member.rol === 'manager'
-                  ? `Gerente · ${member.usuario}`
-                  : `Trabajador · usuario ${member.usuario}`}
+                {member.rol === 'owner'
+                  ? `Dueño · ${member.usuario}`
+                  : member.rol === 'manager'
+                    ? `Gerente · ${member.usuario}`
+                    : `Trabajador · usuario ${member.usuario}`}
               </Text>
             </View>
             {member.rol === 'owner' ? null : (
@@ -135,6 +176,19 @@ export default function TeamManagementScreen({ navigation }) {
             )}
           </View>
         ))}
+
+        {modoNube && usuarioActual?.rol === 'owner' ? (
+          <View style={styles.dangerCard}>
+            <Text style={styles.dangerTitle}>Zona de riesgo</Text>
+            <Text style={styles.dangerText}>
+              Elimina tu cuenta de dueño y todas las del equipo en Supabase. El inventario, los pedidos, las mermas y los
+              mantenimientos se conservan. Después podrás registrar un dueño nuevo desde la app.
+            </Text>
+            <TouchableOpacity onPress={confirmarEliminarDueno} style={styles.dangerButton}>
+              <Text style={styles.dangerButtonText}>Eliminar dueño y reiniciar accesos</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
       </ScrollView>
     </SafeAreaView>
   );
@@ -166,5 +220,16 @@ const styles = StyleSheet.create({
   memberName: { color: '#0F172A', fontWeight: '800' },
   memberRole: { color: '#64748B', fontSize: 11, marginTop: 3 },
   remove: { color: COLORS.danger, fontSize: 12, fontWeight: '700', padding: 8 },
+  dangerCard: {
+    marginTop: 24, backgroundColor: '#FEF2F2', borderRadius: 12, padding: 14,
+    borderWidth: 1, borderColor: '#FECACA',
+  },
+  dangerTitle: { color: '#991B1B', fontSize: 13, fontWeight: '800', marginBottom: 6 },
+  dangerText: { color: '#B91C1C', fontSize: 11, lineHeight: 17 },
+  dangerButton: {
+    marginTop: 12, borderWidth: 1, borderColor: '#DC2626', borderRadius: 9,
+    paddingVertical: 11, alignItems: 'center',
+  },
+  dangerButtonText: { color: '#B91C1C', fontWeight: '800', fontSize: 12 },
   denied: { color: COLORS.danger, fontWeight: '700', padding: 20 },
 });

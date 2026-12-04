@@ -28,6 +28,7 @@ export default function CompanyScreen({ navigation }) {
     restablecerDatosFabrica,
     cerrarSesion,
     usuarioActual,
+    modoNube,
   } = useApp();
 
   const esSupervisor = puedeAdministrarEquipo(usuarioActual?.rol);
@@ -348,15 +349,24 @@ export default function CompanyScreen({ navigation }) {
           </TouchableOpacity>
         )}
 
-        {/* Botón de restablecer datos locales */}
+        {/* Restablecer datos: solo tiene sentido en el modo local */}
         {usuarioActual?.rol === 'owner' && (
-          <TouchableOpacity
-            style={styles.resetButton}
-            onPress={handleRestablecer}
-            activeOpacity={0.7}
-          >
-            <Text style={styles.resetButtonText}>🔄 Restablecer Inventario de Fábrica</Text>
-          </TouchableOpacity>
+          modoNube ? (
+            <View style={styles.cloudNote}>
+              <Text style={styles.cloudNoteText}>
+                El inventario, las cuentas y el historial viven en Supabase. Para eliminar la cuenta del dueño y crear
+                otra, usa Equipo → Zona de riesgo.
+              </Text>
+            </View>
+          ) : (
+            <TouchableOpacity
+              style={styles.resetButton}
+              onPress={handleRestablecer}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.resetButtonText}>🔄 Restablecer Inventario de Fábrica</Text>
+            </TouchableOpacity>
+          )
         )}
 
         {/* Botón de bloqueo de terminal / logout */}
@@ -646,6 +656,19 @@ const styles = StyleSheet.create({
     color: '#64748B',
     fontSize: 15,
     fontWeight: 'bold',
+  },
+  cloudNote: {
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#BAE6FD',
+    backgroundColor: '#F0F9FF',
+    padding: 12,
+    marginBottom: 10,
+  },
+  cloudNoteText: {
+    color: '#0C4A6E',
+    fontSize: 12,
+    lineHeight: 18,
   },
   lockTerminalButton: {
     paddingVertical: 12,
